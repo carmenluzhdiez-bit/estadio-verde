@@ -2425,7 +2425,7 @@ function PanelGestion({ S, tareasProg, setTareas=()=>{}, esJefa=false, personal=
   );
 }
 
-function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_BASE, personal, incidenciasFito=[], esJefa=false, frecEstado=[], zonasCat=[] }) {
+function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_BASE, personal, incidenciasFito=[], esJefa=false, frecEstado=[], zonasCat=[], onCorregir=null }) {
   // Resuelve el nombre de zona de una tarea a su macrozona (con nombres/categorías personalizados y sub‑zonas como «Piscina Exterior Poniente»)
   const _nzR = x=>_normTxtRM(x).trim();
   const resolverZona = (nombre)=>{
@@ -3110,6 +3110,12 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
                     <span style={{color:"#9ca3af",minWidth:80}}>{t.fechaDia}</span>
                     <span style={{color:"#ede9e0",flex:1}}>{t.tarea} <span style={{color:"#5a9a7a"}}>· {t.zona}{t.elemento?` · ${t.elemento}`:""}</span></span>
                     <span style={{color:"#60a5fa"}}>→ {t.trasladadaA||"—"}</span>
+                    {onCorregir&&esJefa&&(
+                      <select value="" title="Corregir el estado de esta tarea" onChange={e=>{ const k=e.target.value; if(!k) return; const o=opcionesCorregirTarea(t).find(x=>x.k===k); if(o&&window.confirm(`¿Cambiar «${t.tarea}» del ${t.fechaDia} a «${o.label}»?`)) onCorregir(t,k); }}
+                        style={{fontSize:10,background:"rgba(59,130,246,0.1)",border:"1px solid rgba(59,130,246,0.3)",borderRadius:5,color:"#93c5fd",padding:"2px 3px",cursor:"pointer"}}>
+                        <option value="">✏️ Corregir…</option>
+                        {opcionesCorregirTarea(t).map(o=><option key={o.k} value={o.k}>{o.icon} {o.label}</option>)}
+                      </select>)}
                   </div>))}
               </div>
             )}
@@ -3122,6 +3128,12 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
                     <span style={{color:"#9ca3af",minWidth:80}}>{t.fechaDia}</span>
                     <span style={{color:"#ede9e0",flex:1}}>{t.tarea} <span style={{color:"#5a9a7a"}}>· {t.zona}{t.elemento?` · ${t.elemento}`:""}</span></span>
                     <span style={{color:"#34d399"}}>{t.responsable||""}</span>
+                    {onCorregir&&esJefa&&(
+                      <select value="" title="Corregir el estado de esta tarea" onChange={e=>{ const k=e.target.value; if(!k) return; const o=opcionesCorregirTarea(t).find(x=>x.k===k); if(o&&window.confirm(`¿Cambiar «${t.tarea}» del ${t.fechaDia} a «${o.label}»?`)) onCorregir(t,k); }}
+                        style={{fontSize:10,background:"rgba(59,130,246,0.1)",border:"1px solid rgba(59,130,246,0.3)",borderRadius:5,color:"#93c5fd",padding:"2px 3px",cursor:"pointer"}}>
+                        <option value="">✏️ Corregir…</option>
+                        {opcionesCorregirTarea(t).map(o=><option key={o.k} value={o.k}>{o.icon} {o.label}</option>)}
+                      </select>)}
                   </div>))}
               </div>
             )}
@@ -29330,7 +29342,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-11-30.3";
+const BUILD_STAMP = "2026-11-30.4";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -29394,6 +29406,26 @@ export default function App() {
     setBodegasData(nuevoBodegasData);
   };
   const [fechaReporte, setFechaReporte] = useState(new Date().toISOString().slice(0,10));
+  // Corrige el estado de una tarea marcada «No se pudo» (desde Estado Actual o Reporte Semanal). Si estaba trasladada, deshace el traslado.
+  const corregirTareaDia = (fecha, t, k) => {
+    const o=opcionesCorregirTarea(t).find(x=>x.k===k); if(!o||!fecha) return;
+    const nA3=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+    let aviso="";
+    setTareasProg(prev=>{
+      let cur=prev;
+      let tarea=nA3(cur[fecha]).find(x=>String(x.id)===String(t.id));
+      if(!tarea) return prev;
+      if(tarea.trasladadaA){
+        const r=calcularDeshacerTraslado(cur,fecha,tarea);
+        if(!r.ok){ aviso=r.motivo; return prev; }
+        cur=r.next;
+        tarea=nA3(cur[fecha]).find(x=>String(x.id)===String(t.id))||tarea;
+      }
+      const patchF=aplicarCambioFrecuencia(tarea,o.patch,getElemFrecs,setElemFrecs);
+      return {...cur,[fecha]:nA3(cur[fecha]).map(x=>String(x.id)===String(t.id)?{...x,...patchF}:x)};
+    });
+    setTimeout(()=>{ if(aviso) alert(aviso); },300);
+  };
   const [verTodasFrec, setVerTodasFrec] = useState(false);
   const [tabReporte, setTabReporte] = useState("general");
   const [semanaBase, setSemanaBase] = useState(()=>{
@@ -32250,7 +32282,7 @@ export default function App() {
               >🖨️ Imprimir Reporte</button>
             </div>
             {tabReporte==="semanal" && (
-              <ReporteSemanal frecEstado={tabReporte==="semanal"?calcFrecuenciasEstado():[]} S={S} tareasProg={tareasProg} semanaBase={semanaBase} setSemanaBase={setSemanaBase} MACROZONAS_BASE={MACROZONAS_BASE} zonasCat={zonasConCust} personal={personal} incidenciasFito={incidenciasFito} esJefa={esJefa}/>
+              <ReporteSemanal frecEstado={tabReporte==="semanal"?calcFrecuenciasEstado():[]} S={S} tareasProg={tareasProg} semanaBase={semanaBase} setSemanaBase={setSemanaBase} MACROZONAS_BASE={MACROZONAS_BASE} zonasCat={zonasConCust} personal={personal} incidenciasFito={incidenciasFito} esJefa={esJefa} onCorregir={(esJefa&&!soloLectura)?((t,k)=>corregirTareaDia(t.fechaDia,t,k)):null} />
             )}
             {tabReporte==="gestion" && esJefa && <PanelGestion S={S} tareasProg={tareasProg} setTareas={setTareasProg} esJefa={esJefa} personal={personal} comprasData={comprasData} configSemanal={configSemanal} setConfigSemanal={setConfigSemanal}/>}
             {tabReporte==="general" && <>
@@ -32355,25 +32387,7 @@ export default function App() {
                     </div>
                   ) : (
                     <ActividadDelDia zonas={zonasConActividad} MACROZONAS_BASE={MACROZONAS_BASE} S={S} EC={EC} tareasDelDia={tareasDelDia}
-                      onCorregir={(esJefa&&!soloLectura)?((t,k)=>{
-                        const o=opcionesCorregirTarea(t).find(x=>x.k===k); if(!o) return;
-                        const nA3=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
-                        let aviso="";
-                        setTareasProg(prev=>{
-                          let cur=prev;
-                          let tarea=nA3(cur[fechaReporte]).find(x=>String(x.id)===String(t.id));
-                          if(!tarea) return prev;
-                          if(tarea.trasladadaA){
-                            const r=calcularDeshacerTraslado(cur,fechaReporte,tarea);
-                            if(!r.ok){ aviso=r.motivo; return prev; }
-                            cur=r.next;
-                            tarea=nA3(cur[fechaReporte]).find(x=>String(x.id)===String(t.id))||tarea;
-                          }
-                          const patchF=aplicarCambioFrecuencia(tarea,o.patch,getElemFrecs,setElemFrecs);
-                          return {...cur,[fechaReporte]:nA3(cur[fechaReporte]).map(x=>String(x.id)===String(t.id)?{...x,...patchF}:x)};
-                        });
-                        setTimeout(()=>{ if(aviso) alert(aviso); },300);
-                      }):null} />
+                      onCorregir={(esJefa&&!soloLectura)?((t,k)=>corregirTareaDia(fechaReporte,t,k)):null} />
                   )}
                 </>
               );
