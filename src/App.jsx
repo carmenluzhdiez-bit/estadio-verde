@@ -417,6 +417,7 @@ const CAUSAS_NO_PUDO = [
   {k:"maquina",  icon:"🔧", label:"Falla de máquina o equipo",     pref:"Falla de máquina o equipo"},
   {k:"personal", icon:"👥", label:"Falta de personal / tiempo",    pref:"Falta de personal / tiempo"},
   {k:"zona",     icon:"🚧", label:"Zona ocupada (evento / uso)",   pref:"Zona ocupada por evento o uso deportivo"},
+  {k:"humedad",  icon:"💧", label:"Suelo húmedo (riego no necesario)", pref:"Suelo húmedo — riego no necesario", soloJefa:true},
   {k:"otro",     icon:"✏️", label:"Otro (escribir)",               pref:""},
 ];
 // Subtítulo destacado de cada tarea: 📍 zona · elemento (turno de jardineros, supervisores y jefa)
@@ -439,7 +440,7 @@ const OPC_RIEGO_MANUAL = [
   {k:"pendiente", icon:"○",  label:"Pendiente",          color:"#f59e0b", patch:{estado:"pendiente",riegoNoNecesario:false,anuladaNoPudo:false,causaNoPudo:"",notaWorker:""}},
   {k:"en_curso",  icon:"◑",  label:"En curso",           color:"#3b82f6", patch:{estado:"en_curso",riegoNoNecesario:false,anuladaNoPudo:false,causaNoPudo:"",notaWorker:""}},
   {k:"regado",    icon:"💧", label:"Se regó",            color:"#22c55e", patch:{estado:"hecha",riegoNoNecesario:false,anuladaNoPudo:false,causaNoPudo:"",notaWorker:"Regado"}},
-  {k:"no_necesario",icon:"🌧️",label:"No era necesario",  color:"#60a5fa", patch:{estado:"no_pudo",causaNoPudo:"lluvia",anuladaNoPudo:true,riegoNoNecesario:true,notaWorker:"Riego no necesario — revisado en terreno"}},
+  {k:"no_necesario",icon:"💧",label:"No era necesario (suelo húmedo)",  color:"#60a5fa", patch:{estado:"no_pudo",causaNoPudo:"humedad",anuladaNoPudo:true,riegoNoNecesario:true,notaWorker:"Riego no necesario — revisado en terreno"}},
   {k:"no_pudo",   icon:"✗",  label:"No se pudo",         color:"#ef4444", patch:{estado:"no_pudo",riegoNoNecesario:false,anuladaNoPudo:false}},
 ];
 // Opciones para corregir una tarea marcada «No se pudo» desde el Reporte (riego manual usa sus propias alternativas)
@@ -474,11 +475,12 @@ const SubZonaTarea = ({ zona, elemento, icono="📍" }) => !zona ? null : (
 const noRetirado = (p) => !!p && p.estado!=="retirado";
 const causaNoPudoDe = (t) => {
   if(!t) return "";
+  if(t.riegoNoNecesario) return "humedad"; // «No era necesario» (revisado en terreno): suelo húmedo, no lluvia
   if(t.causaNoPudo) return t.causaNoPudo;
   if(/lluvia/i.test(t.notaWorker||"")) return "lluvia";
   return "";
 };
-const esNoPudoLluvia = (t) => !!t && normalizarEstado(t.estado)==="no_pudo" && causaNoPudoDe(t)==="lluvia";
+const esNoPudoLluvia = (t) => !!t && normalizarEstado(t.estado)==="no_pudo" && ["lluvia","humedad"].includes(causaNoPudoDe(t)); // lluvia o suelo húmedo: no cuentan como falla
 const claveFbPapelera = (id) => String(id).replace(/[.#$\/\[\]]/g,"_");
 const enviarAPapelera = (dia, tareasArr, motivo="") => {
   const ahora = new Date().toISOString();
@@ -2958,8 +2960,8 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
                                 return (
                                   <td key={d} style={{padding:"3px 4px",textAlign:"center",background:d===fechaLocal()?"rgba(251,191,36,0.03)":"transparent"}}>
                                     {tDia?(
-                                      <span title={(esNoPudoLluvia(tDia)?"No se pudo por lluvia":est.label)+(tDia.notaWorker?" · "+tDia.notaWorker:"")}
-                                        style={{fontSize:13,cursor:"default"}}>{esNoPudoLluvia(tDia)?"🌧️":est.icon}</span>
+                                      <span title={(esNoPudoLluvia(tDia)?(causaNoPudoDe(tDia)==="humedad"?"Suelo húmedo — riego no necesario":"No se pudo por lluvia"):est.label)+(tDia.notaWorker?" · "+tDia.notaWorker:"")}
+                                        style={{fontSize:13,cursor:"default"}}>{esNoPudoLluvia(tDia)?(causaNoPudoDe(tDia)==="humedad"?"💧":"🌧️"):est.icon}</span>
                                     ):(
                                       <span style={{color:"rgba(255,255,255,0.08)"}}>·</span>
                                     )}
@@ -5357,7 +5359,7 @@ function VistaWorker({ trabajador, fecha, tareas, S, onUpdateTarea, onAddTarea, 
 
   const renderCausaNoPudo = (t) => (
     <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:5}}>
-      {CAUSAS_NO_PUDO.map(c=>{
+      {CAUSAS_NO_PUDO.filter(c=>!c.soloJefa).map(c=>{
         const sel = causaNoPudoDe(t)===c.k;
         return (
           <button key={c.k} type="button"
@@ -12762,7 +12764,8 @@ function ActividadDelDia({ zonas, MACROZONAS_BASE, S, EC, tareasDelDia, onCorreg
                 {abierta&&(
                   <div style={{background:"rgba(0,0,0,0.15)",padding:"8px 14px 10px 44px",borderBottom:"1px solid rgba(255,255,255,0.06)"}}>
                     {tareasZona.map(t=>{
-                      const est = EC[t.estado]||EC.pendiente;
+                      const esHum = t.estado==="no_pudo_lluvia" && causaNoPudoDe(t)==="humedad";
+                      const est = esHum ? {color:"#34d399",icon:"💧",label:"Suelo húmedo — no necesario"} : (EC[t.estado]||EC.pendiente);
                       return (
                         <div key={t.id} style={{display:"flex",gap:8,padding:"5px 0",borderBottom:"1px solid rgba(255,255,255,0.04)",alignItems:"start"}}>
                           <span style={{flexShrink:0,fontSize:12,color:est.color,width:16}}>{est.icon}</span>
@@ -29311,7 +29314,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-11-30.1";
+const BUILD_STAMP = "2026-11-30.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
