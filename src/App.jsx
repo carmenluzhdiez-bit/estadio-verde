@@ -2508,9 +2508,10 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
 
   const calcStats = (tareasTodas) => {
     // Lluvia y tareas ya movidas a otro día se informan aparte: no cuentan en el cumplimiento (ni a favor ni en contra)
-    const lluviaList = tareasTodas.filter(t=>esNoPudoLluvia(t));
+    const lluviaList = tareasTodas.filter(t=>esNoPudoLluvia(t)&&causaNoPudoDe(t)!=="humedad");
+    const humedadList = tareasTodas.filter(t=>esNoPudoLluvia(t)&&causaNoPudoDe(t)==="humedad");
     const movidasList = tareasTodas.filter(t=>t.trasladadaA && !esHecha(t) && !esNoPudoLluvia(t));
-    const tareas = tareasTodas.filter(t=>!lluviaList.includes(t) && !movidasList.includes(t));
+    const tareas = tareasTodas.filter(t=>!lluviaList.includes(t) && !humedadList.includes(t) && !movidasList.includes(t));
     const total=tareas.length, hechas=tareas.filter(esHecha).length,
           noPudo=tareas.filter(t=>normalizarEstado(t.estado)==="no_pudo").length,
           pend=tareas.filter(t=>["pendiente","por_designar","en_curso"].includes(normalizarEstado(t.estado))).length,
@@ -2547,7 +2548,7 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
     });
     Object.keys(lluviaPorTrab).forEach(r=>{ if(!porTrab[r]) porTrab[r]={total:0,hechas:0,noPudo:0,pend:0}; porTrab[r].lluvia=lluviaPorTrab[r]; });
     return {total,hechas,noPudo,pend,pct,totTiempo,hechasTiempo,pctTiempo,porTrab,porZona,porCategoria,porTipo,
-      lluviaList, movidasList, lluvia:lluviaList.length, movidas:movidasList.length,
+      lluviaList, humedadList, humedad:humedadList.length, movidasList, lluvia:lluviaList.length, movidas:movidasList.length,
       noPudoList:tareas.filter(t=>normalizarEstado(t.estado)==="no_pudo"),
       // Cierres sectoriales: fitosanitario, recuperación, evento/montaje
       cierres:tareas.filter(t=>
@@ -2609,7 +2610,7 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
   const bar=(p)=>`<div style="height:4px;background:#e5e7eb;border-radius:2px;margin-top:3px"><div style="height:4px;width:${Math.max(0,Math.min(100,p))}%;background:${colPct(p)};border-radius:2px"></div></div>`;
   const hEnc=(titulo,sub)=>`<div style="display:flex;align-items:center;gap:16px;border-bottom:4px solid ${V};padding-bottom:12px;margin-bottom:16px"><img src="${LOGO_AREAS_VERDES_B64}" style="height:62px"/><div style="flex:1"><div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#6b7280">Estadio Español de Las Condes · Departamento de Áreas Verdes</div><div style="font-size:23px;font-weight:700;color:${V};margin-top:2px">${titulo}</div><div style="font-size:13px;color:#374151;margin-top:3px"><b>Período:</b> ${sub||periodoLabel}</div></div><div style="text-align:right;font-size:10px;color:#6b7280;line-height:1.5">Generado el<br><b style="color:#374151">${new Date().toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</b></div></div>`;
 
-  const hKpi=(st)=>`<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:14px;break-inside:avoid">${[["Total",st.total,"#1a5c35"],["Realizadas",st.hechas,"#166534"],["No realizadas",st.noPudo,"#991b1b"],["🌧️ Por lluvia",st.lluvia||0,"#1e40af"],["Pendientes",st.pend,"#92400e"],["Cumplim. final",st.pct+"%",colPct(st.pct)],["A tiempo",st.pctTiempo+"%",colPct(st.pctTiempo)]].map(([l,v,c])=>`<div style="border:1px solid #d7e6dc;border-top:4px solid ${c};border-radius:8px;padding:9px 6px;text-align:center;background:#fafdfb"><div style="font-size:22px;font-weight:700;color:${c};line-height:1.1">${v}</div><div style="font-size:9.5px;color:#4b5563;text-transform:uppercase;letter-spacing:.4px;margin-top:3px">${l}</div></div>`).join("")}</div>`;
+  const hKpi=(st)=>`<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-bottom:14px;break-inside:avoid">${[["Total",st.total,"#1a5c35"],["Realizadas",st.hechas,"#166534"],["No realizadas",st.noPudo,"#991b1b"],["🌧️ Por lluvia",st.lluvia||0,"#1e40af"],["💧 Suelo húmedo",st.humedad||0,"#166534"],["Pendientes",st.pend,"#92400e"],["Cumplim. final",st.pct+"%",colPct(st.pct)],["A tiempo",st.pctTiempo+"%",colPct(st.pctTiempo)]].map(([l,v,c])=>`<div style="border:1px solid #d7e6dc;border-top:4px solid ${c};border-radius:8px;padding:9px 6px;text-align:center;background:#fafdfb"><div style="font-size:22px;font-weight:700;color:${c};line-height:1.1">${v}</div><div style="font-size:9.5px;color:#4b5563;text-transform:uppercase;letter-spacing:.4px;margin-top:3px">${l}</div></div>`).join("")}</div>`;
 
   const hTrab=(st)=>`<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">Desempeño por trabajador</h3><table class="num" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px"><tr style="background:${V};color:#fff"><th style="padding:5px 8px;text-align:left">Trabajador</th><th style="padding:5px;text-align:center">Total</th><th style="padding:5px;text-align:center">Realizadas</th><th style="padding:5px;text-align:center">No realizó</th><th style="padding:5px;text-align:center">🌧️ Lluvia</th><th style="padding:5px;text-align:center">%</th></tr>${Object.entries(st.porTrab).sort((a,b)=>b[1].hechas-a[1].hechas).map(([n,d],i)=>{const p=d.total?Math.round(d.hechas/d.total*100):0;return `<tr style="background:${i%2===0?"#fff":"#f5fbf5"}"><td style="padding:4px 8px;font-weight:600">${n}</td><td style="padding:4px;text-align:center">${d.total}</td><td style="padding:4px;text-align:center;color:#166534;font-weight:600">${d.hechas}</td><td style="padding:4px;text-align:center;color:${d.noPudo>0?"#991b1b":"#6b7280"}">${d.noPudo||"—"}</td><td style="padding:4px;text-align:center;color:${d.lluvia>0?"#1e40af":"#6b7280"}">${d.lluvia||"—"}</td><td style="padding:4px;text-align:center;font-weight:700;color:${p>=80?"#166534":p>=50?"#92400e":"#991b1b"};min-width:70px">${p}%${bar(p)}</td></tr>`;}).join("")}</table>`;
 
@@ -2618,12 +2619,14 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
   const hCats=(st,titulo)=>{const cats=Object.entries(st.porCategoria).filter(([,d])=>d.total>0).sort((a,b)=>b[1].total-a[1].total);if(!cats.length)return "";return `<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">${titulo}</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:start">${cats.map(([cat,dat])=>{const pC=dat.total?Math.round(dat.hechas/dat.total*100):0;const tps={};dat.tareas.forEach(t=>{const tp=getTipo(t);if(!tps[tp])tps[tp]={total:0,hechas:0};tps[tp].total++;if(esHecha(t))tps[tp].hechas++;});const np=dat.tareas.filter(t=>t.estado==="no_pudo");return `<div style="border:1px solid #bcd6c3;border-radius:6px;overflow:hidden;break-inside:avoid"><div style="background:#e3f1e7;border-bottom:2px solid ${V};color:${V};padding:5px 9px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:700;font-size:11.5px">${cat}</span><span style="font-size:10.5px;font-weight:700;color:${colPct(pC)}">${dat.hechas}/${dat.total} · ${pC}%</span></div><div style="padding:4px 9px 3px;font-size:9px;color:#4b5563;line-height:1.35"><b style="color:${V}">${cat==="Otras zonas"?"Tareas sin zona definida (ej. emergentes con «Otra zona»):":"Incluye:"}</b> ${cat==="Otras zonas"?[...new Set(dat.tareas.map(t=>`${t.tarea||"Tarea"} — ${(t.responsable||"").split(" ")[0]||"s/r"}, ${t.fechaDia||""}${t.notas&&t.emergente?" ("+t.notas+")":""}`))].sort(cmpEs).join(" · "):[...new Set(dat.tareas.map(t=>t.zona||"Sin zona"))].sort(cmpEs).join(" · ")}</div><table class="card" style="border-collapse:collapse;font-size:10px;margin:3px 6px 5px;width:calc(100% - 12px)"><tr style="background:${VL}"><th style="padding:3px 6px;text-align:left">Tipo</th><th style="padding:3px;text-align:center">Total</th><th style="padding:3px;text-align:center">Real.</th><th style="padding:3px;text-align:center">%</th></tr>${Object.entries(tps).filter(([,d])=>d.total>0).sort((a,b)=>b[1].total-a[1].total).map(([tp,td],i)=>{const p3=td.total?Math.round(td.hechas/td.total*100):0;return `<tr style="background:${i%2===0?"#fff":"#f9fdf9"}"><td style="padding:3px 6px">${tp}</td><td style="padding:3px;text-align:center">${td.total}</td><td style="padding:3px;text-align:center;color:#166534;font-weight:600">${td.hechas}</td><td style="padding:3px;text-align:center;font-weight:700;color:${p3>=80?"#166534":p3>=50?"#92400e":"#991b1b"};min-width:60px">${p3}%${bar(p3)}</td></tr>`;}).join("")}</table>${np.length>0?`<div style="padding:4px 10px;background:#fff8f0;font-size:10px;border-top:1px solid #fcd34d"><strong style="color:#92400e">No realizadas: </strong>${np.map(t=>`${t.fechaDia} ${t.tarea||""}${t.motivo?" ("+t.motivo+")":""}`).join(" · ")}</div>`:""}</div>`;}).join("")}</div>`;};
 
   const hLluvia=(st)=>{if(!(st.lluviaList||[]).length)return "";return `<h3 style="color:#1e40af;border-bottom:2px solid #1e40af;padding-bottom:3px;margin:14px 0 8px;font-size:13px">🌧️ No se pudo por lluvia — reprogramadas (${st.lluviaList.length})</h3><div style="font-size:10px;color:#555;margin-bottom:4px">No cuentan como incumplimiento: son tareas que el clima impidió y se reprogramaron.</div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#1e40af;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona / Elemento</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Reprogramada para</th></tr>${st.lluviaList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#eff6ff"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}${t.elemento?" · "+t.elemento:""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px">${t.trasladadaA||"—"}</td></tr>`).join("")}</table>`;};
-  const hNoPudo=(st)=>{const base=!st.noPudoList.length?"":`<h3 style="color:#991b1b;border-bottom:2px solid #991b1b;padding-bottom:3px;margin:14px 0 8px;font-size:13px">Tareas no realizadas (${st.noPudoList.length})</h3><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#991b1b;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Motivo</th></tr>${st.noPudoList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#fff5f5"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px;color:#991b1b;font-style:italic">${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} ${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} {t.notaWorker||t.motivo||"Sin motivo"}</td></tr>`).join("")}</table>`;return base+hLluvia(st);};
+  const hHumedad=(st)=>{if(!(st.humedadList||[]).length)return "";return `<h3 style="color:#166534;border-bottom:2px solid #166534;padding-bottom:3px;margin:14px 0 8px;font-size:13px">💧 Riego no necesario por suelo húmedo (${st.humedadList.length})</h3><div style="font-size:10px;color:#555;margin-bottom:4px">Revisado en terreno: no cuentan como incumplimiento.</div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#166534;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona / Elemento</th><th style="padding:5px;text-align:left">Responsable</th></tr>${st.humedadList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#f0fdf4"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia||""}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}${t.elemento?" · "+t.elemento:""}</td><td style="padding:4px 8px">${t.responsable||""}</td></tr>`).join("")}</table>`;};
+  const hNoPudo=(st)=>{const base=!st.noPudoList.length?"":`<h3 style="color:#991b1b;border-bottom:2px solid #991b1b;padding-bottom:3px;margin:14px 0 8px;font-size:13px">Tareas no realizadas (${st.noPudoList.length})</h3><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#991b1b;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Motivo</th></tr>${st.noPudoList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#fff5f5"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px;color:#991b1b;font-style:italic">${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} ${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} {t.notaWorker||t.motivo||"Sin motivo"}</td></tr>`).join("")}</table>`;return base+hLluvia(st)+hHumedad(st);};
   // Semana día por día: hechas vs pendientes, no se pudo y lluvia
   const hDias=(tareas)=>{
     const filas=dias.map(d=>{
       const td=tareas.filter(t=>t.fechaDia===d);
-      const lluv=td.filter(esNoPudoLluvia).length;
+      const lluv=td.filter(t=>esNoPudoLluvia(t)&&causaNoPudoDe(t)!=="humedad").length;
+      const hum=td.filter(t=>esNoPudoLluvia(t)&&causaNoPudoDe(t)==="humedad").length;
       const mov=td.filter(t=>t.trasladadaA&&!esHecha(t)&&!esNoPudoLluvia(t)).length;
       const ef=td.filter(t=>!esNoPudoLluvia(t)&&!(t.trasladadaA&&!esHecha(t)));
       const h=ef.filter(esHecha).length, np=ef.filter(t=>normalizarEstado(t.estado)==="no_pudo").length;
@@ -2631,11 +2634,11 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
       const pc=ef.length?Math.round(h/ef.length*100):null;
       const prop=td.filter(t=>!esNoPudoLluvia(t)&&!(t.movidoDesde||t.origenTareaId));
       const pt=prop.length?Math.round(prop.filter(esHecha).length/prop.length*100):null;
-      return {d,total:ef.length,h,np,lluv,mov,pd,pc,pt};
-    }).filter(r=>r.total>0||r.lluv>0||r.mov>0);
+      return {d,total:ef.length,h,np,lluv,hum,mov,pd,pc,pt};
+    }).filter(r=>r.total>0||r.lluv>0||r.hum>0||r.mov>0);
     if(!filas.length) return "";
     const dn=d=>new Date(d+"T12:00:00").toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"short"});
-    return `<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">Avance día por día</h3><table class="num" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px"><tr style="background:${V};color:#fff"><th style="padding:5px 8px;text-align:left">Día</th><th style="padding:5px;text-align:center">Tareas</th><th style="padding:5px;text-align:center">Hechas</th><th style="padding:5px;text-align:center">Pendientes</th><th style="padding:5px;text-align:center">No se pudo</th><th style="padding:5px;text-align:center">🌧️ Lluvia</th><th style="padding:5px;text-align:center">Movidas</th><th style="padding:5px;text-align:center">% final</th><th style="padding:5px;text-align:center">% a tiempo</th></tr>${filas.map((r,i)=>`<tr style="background:${i%2===0?"#fff":"#f5fbf5"}"><td style="padding:4px 8px;font-weight:600;text-transform:capitalize">${dn(r.d)}</td><td style="padding:4px;text-align:center">${r.total}</td><td style="padding:4px;text-align:center;color:#166534;font-weight:600">${r.h}</td><td style="padding:4px;text-align:center;color:${r.pd>0?"#92400e":"#6b7280"}">${r.pd||"—"}</td><td style="padding:4px;text-align:center;color:${r.np>0?"#991b1b":"#6b7280"}">${r.np||"—"}</td><td style="padding:4px;text-align:center;color:${r.lluv>0?"#1e40af":"#6b7280"}">${r.lluv||"—"}</td><td style="padding:4px;text-align:center;color:#6b7280">${r.mov||"—"}</td><td style="padding:4px;text-align:center;font-weight:700;color:${r.pc===null?"#6b7280":r.pc>=80?"#166534":r.pc>=50?"#92400e":"#991b1b"}">${r.pc===null?"—":r.pc+"%"}</td><td style="padding:4px;text-align:center;font-weight:700;color:${r.pt===null?"#6b7280":r.pt>=80?"#166534":r.pt>=50?"#92400e":"#991b1b"}">${r.pt===null?"—":r.pt+"%"}</td></tr>`).join("")}</table>`;
+    return `<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">Avance día por día</h3><table class="num" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px"><tr style="background:${V};color:#fff"><th style="padding:5px 8px;text-align:left">Día</th><th style="padding:5px;text-align:center">Tareas</th><th style="padding:5px;text-align:center">Hechas</th><th style="padding:5px;text-align:center">Pendientes</th><th style="padding:5px;text-align:center">No se pudo</th><th style="padding:5px;text-align:center">🌧️ Lluvia</th><th style="padding:5px;text-align:center">Movidas</th><th style="padding:5px;text-align:center">% final</th><th style="padding:5px;text-align:center">% a tiempo</th></tr>${filas.map((r,i)=>`<tr style="background:${i%2===0?"#fff":"#f5fbf5"}"><td style="padding:4px 8px;font-weight:600;text-transform:capitalize">${dn(r.d)}</td><td style="padding:4px;text-align:center">${r.total}</td><td style="padding:4px;text-align:center;color:#166534;font-weight:600">${r.h}</td><td style="padding:4px;text-align:center;color:${r.pd>0?"#92400e":"#6b7280"}">${r.pd||"—"}</td><td style="padding:4px;text-align:center;color:${r.np>0?"#991b1b":"#6b7280"}">${r.np||"—"}</td><td style="padding:4px;text-align:center;color:${r.lluv>0?"#1e40af":"#6b7280"}">${r.lluv||(r.hum?"":"—")}${r.hum?" 💧"+r.hum:""}</td><td style="padding:4px;text-align:center;color:#6b7280">${r.mov||"—"}</td><td style="padding:4px;text-align:center;font-weight:700;color:${r.pc===null?"#6b7280":r.pc>=80?"#166534":r.pc>=50?"#92400e":"#991b1b"}">${r.pc===null?"—":r.pc+"%"}</td><td style="padding:4px;text-align:center;font-weight:700;color:${r.pt===null?"#6b7280":r.pt>=80?"#166534":r.pt>=50?"#92400e":"#991b1b"}">${r.pt===null?"—":r.pt+"%"}</td></tr>`).join("")}</table>`;
   };
   // Desafíos pendientes: lo que sigue sin resolver al cierre del período + frecuencias vencidas + incidencias
   const desafiosPend=(tareas)=>{
@@ -2752,7 +2755,7 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
     <div style={{...S.card,marginBottom:8,padding:"10px 14px"}}>
       <div style={{fontSize:12,fontWeight:600,color,marginBottom:8}}>{titulo}</div>
       <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
-        {[["Total",st.total],["✅ Realizadas",st.hechas],["🔴 No realizó",st.noPudo],["🌧️ Por lluvia",st.lluvia||0],["Cumplim. final",st.pct+"%"],["A tiempo",(st.pctTiempo||0)+"%"]].map(([l,v])=>(
+        {[["Total",st.total],["✅ Realizadas",st.hechas],["🔴 No realizó",st.noPudo],["🌧️ Por lluvia",st.lluvia||0],["💧 Suelo húmedo",st.humedad||0],["Cumplim. final",st.pct+"%"],["A tiempo",(st.pctTiempo||0)+"%"]].map(([l,v])=>(
           <div key={l} style={{textAlign:"center",minWidth:70}}>
             <div style={{fontSize:18,fontWeight:700,color}}>{v}</div>
             <div style={{fontSize:10,color:"#5a9a7a"}}>{l}</div>
@@ -3066,13 +3069,14 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
           const dn=d=>new Date(d+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"});
           const filas=dias.map(d=>{
             const td=todasTareas.filter(t=>t.fechaDia===d);
-            const lluv=td.filter(esNoPudoLluvia).length;
+            const lluv=td.filter(t=>esNoPudoLluvia(t)&&causaNoPudoDe(t)!=="humedad").length;
+            const hum=td.filter(t=>esNoPudoLluvia(t)&&causaNoPudoDe(t)==="humedad").length;
             const ef=td.filter(t=>!esNoPudoLluvia(t)&&!(t.trasladadaA&&!esHecha(t)));
             const h=ef.filter(esHecha).length, np=ef.filter(t=>normalizarEstado(t.estado)==="no_pudo").length;
             const pd=ef.filter(t=>["pendiente","por_designar","en_curso"].includes(normalizarEstado(t.estado))).length;
             const prop=td.filter(t=>!esNoPudoLluvia(t)&&!(t.movidoDesde||t.origenTareaId));
-            return {d,total:ef.length,h,np,lluv,pd,pc:ef.length?Math.round(h/ef.length*100):null,pt:prop.length?Math.round(prop.filter(esHecha).length/prop.length*100):null,mov:td.filter(t=>t.trasladadaA&&!esHecha(t)&&!esNoPudoLluvia(t)).length};
-          }).filter(r=>r.total>0||r.lluv>0);
+            return {d,total:ef.length,h,np,lluv,hum,pd,pc:ef.length?Math.round(h/ef.length*100):null,pt:prop.length?Math.round(prop.filter(esHecha).length/prop.length*100):null,mov:td.filter(t=>t.trasladadaA&&!esHecha(t)&&!esNoPudoLluvia(t)).length};
+          }).filter(r=>r.total>0||r.lluv>0||r.hum>0);
           const {pendLista,venc}=desafiosPend(todasTareas);
           return (<>
             {filas.length>0&&(
@@ -3089,7 +3093,7 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
                       <td style={{padding:"4px",textAlign:"center",color:"#22c55e",fontWeight:600}}>{r.h}</td>
                       <td style={{padding:"4px",textAlign:"center",color:r.pd>0?"#f59e0b":"#4a7a5a"}}>{r.pd||"—"}</td>
                       <td style={{padding:"4px",textAlign:"center",color:r.np>0?"#ef4444":"#4a7a5a"}}>{r.np||"—"}</td>
-                      <td style={{padding:"4px",textAlign:"center",color:r.lluv>0?"#60a5fa":"#4a7a5a"}}>{r.lluv||"—"}</td>
+                      <td style={{padding:"4px",textAlign:"center",color:r.lluv>0?"#60a5fa":"#4a7a5a"}}>{r.lluv||(r.hum?"":"—")}{r.hum?<span title="Suelo húmedo — riego no necesario" style={{color:"#34d399"}}> 💧{r.hum}</span>:null}</td>
                       <td style={{padding:"4px",textAlign:"center",fontWeight:700,color:r.pc===null?"#4a7a5a":r.pc>=80?"#22c55e":r.pc>=50?"#f59e0b":"#ef4444"}}>{r.pc===null?"—":r.pc+"%"}</td>
                       <td style={{padding:"4px",textAlign:"center",color:r.mov>0?"#93c5fd":"#4a7a5a"}}>{r.mov||"—"}</td>
                       <td style={{padding:"4px",textAlign:"center",fontWeight:700,color:r.pt===null?"#4a7a5a":r.pt>=80?"#22c55e":r.pt>=50?"#f59e0b":"#ef4444"}}>{r.pt===null?"—":r.pt+"%"}</td>
@@ -3106,6 +3110,18 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
                     <span style={{color:"#9ca3af",minWidth:80}}>{t.fechaDia}</span>
                     <span style={{color:"#ede9e0",flex:1}}>{t.tarea} <span style={{color:"#5a9a7a"}}>· {t.zona}{t.elemento?` · ${t.elemento}`:""}</span></span>
                     <span style={{color:"#60a5fa"}}>→ {t.trasladadaA||"—"}</span>
+                  </div>))}
+              </div>
+            )}
+            {(statsTotal.humedadList||[]).length>0&&(
+              <div style={{...S.card,marginBottom:8,padding:"10px 14px",border:"1px solid rgba(52,211,153,0.25)"}}>
+                <div style={{fontSize:12,fontWeight:600,color:"#34d399",marginBottom:4}}>💧 Riego no necesario por suelo húmedo ({statsTotal.humedadList.length})</div>
+                <div style={{fontSize:10,color:"#5a9a7a",marginBottom:6}}>Revisado en terreno: no cuentan como incumplimiento ni bajan el índice.</div>
+                {statsTotal.humedadList.map((t,i)=>(
+                  <div key={i} style={{fontSize:11,padding:"3px 0",borderBottom:"1px solid rgba(255,255,255,0.04)",display:"flex",gap:8,flexWrap:"wrap"}}>
+                    <span style={{color:"#9ca3af",minWidth:80}}>{t.fechaDia}</span>
+                    <span style={{color:"#ede9e0",flex:1}}>{t.tarea} <span style={{color:"#5a9a7a"}}>· {t.zona}{t.elemento?` · ${t.elemento}`:""}</span></span>
+                    <span style={{color:"#34d399"}}>{t.responsable||""}</span>
                   </div>))}
               </div>
             )}
@@ -29314,7 +29330,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-11-30.2";
+const BUILD_STAMP = "2026-11-30.3";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
