@@ -442,6 +442,13 @@ const OPC_RIEGO_MANUAL = [
   {k:"no_necesario",icon:"🌧️",label:"No era necesario",  color:"#60a5fa", patch:{estado:"no_pudo",causaNoPudo:"lluvia",anuladaNoPudo:true,riegoNoNecesario:true,notaWorker:"Riego no necesario — revisado en terreno"}},
   {k:"no_pudo",   icon:"✗",  label:"No se pudo",         color:"#ef4444", patch:{estado:"no_pudo",riegoNoNecesario:false,anuladaNoPudo:false}},
 ];
+// Opciones para corregir una tarea marcada «No se pudo» desde el Reporte (riego manual usa sus propias alternativas)
+const opcionesCorregirTarea = (t) => esRiegoManualTarea(t)
+  ? OPC_RIEGO_MANUAL.filter(o=>o.k!=="en_curso"&&o.k!=="no_pudo")
+  : [
+      {k:"pendiente",icon:"○",label:"Pendiente",patch:{estado:"pendiente",riegoNoNecesario:false,anuladaNoPudo:false,causaNoPudo:"",notaWorker:""}},
+      {k:"hecha",icon:"✅",label:"Hecha",patch:{estado:"hecha",riegoNoNecesario:false,anuladaNoPudo:false,causaNoPudo:"",notaWorker:""}},
+    ];
 const claveRiegoManual = t => {
   const e = normalizarEstado(t?.estado);
   if(e==="hecha") return "regado";
@@ -12682,7 +12689,7 @@ function PanelFungicidas({ S, aplicaciones, setAplicaciones, personal, esJefa, t
 }
 
 // ─── ACTIVIDAD DEL DÍA — VISTA COMPACTA COLAPSABLE ──────────────────────────
-function ActividadDelDia({ zonas, MACROZONAS_BASE, S, EC, tareasDelDia }) {
+function ActividadDelDia({ zonas, MACROZONAS_BASE, S, EC, tareasDelDia, onCorregir=null }) {
   const [expandidas, setExpandidas] = React.useState({});
   const [vistaCompacta, setVistaCompacta] = React.useState(true);
 
@@ -12766,6 +12773,13 @@ function ActividadDelDia({ zonas, MACROZONAS_BASE, S, EC, tareasDelDia }) {
                             {t.notaWorker&&<div style={{fontSize:11,color:t.estado==="no_pudo"?"#fca5a5":t.estado==="no_pudo_lluvia"?"#93c5fd":"#7aaa80",fontStyle:"italic",marginTop:2}}>⚠️ {t.notaWorker}</div>}
                           </div>
                           <span style={{fontSize:10,color:est.color,flexShrink:0}}>{est.label}</span>
+                          {onCorregir&&["no_pudo","no_pudo_lluvia"].includes(t.estado)&&(
+                            <select value="" title="Corregir el estado de esta tarea" onChange={e=>{ const k=e.target.value; if(!k) return; const o=opcionesCorregirTarea(t).find(x=>x.k===k); if(o&&window.confirm(`¿Cambiar «${t.tarea}» a «${o.label}»?`)) onCorregir(t,k); }}
+                              style={{fontSize:10,background:"rgba(59,130,246,0.1)",border:"1px solid rgba(59,130,246,0.3)",borderRadius:5,color:"#93c5fd",padding:"2px 3px",cursor:"pointer",flexShrink:0}}>
+                              <option value="">✏️ Corregir…</option>
+                              {opcionesCorregirTarea(t).map(o=><option key={o.k} value={o.k}>{o.icon} {o.label}</option>)}
+                            </select>
+                          )}
                         </div>
                       );
                     })}
@@ -29297,7 +29311,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-11-27.1";
+const BUILD_STAMP = "2026-11-30.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -32321,7 +32335,26 @@ export default function App() {
                       <div style={{fontSize:13}}>Las tareas programadas en 📆 Programación aparecerán aquí.</div>
                     </div>
                   ) : (
-                    <ActividadDelDia zonas={zonasConActividad} MACROZONAS_BASE={MACROZONAS_BASE} S={S} EC={EC} tareasDelDia={tareasDelDia} />
+                    <ActividadDelDia zonas={zonasConActividad} MACROZONAS_BASE={MACROZONAS_BASE} S={S} EC={EC} tareasDelDia={tareasDelDia}
+                      onCorregir={(esJefa&&!soloLectura)?((t,k)=>{
+                        const o=opcionesCorregirTarea(t).find(x=>x.k===k); if(!o) return;
+                        const nA3=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+                        let aviso="";
+                        setTareasProg(prev=>{
+                          let cur=prev;
+                          let tarea=nA3(cur[fechaReporte]).find(x=>String(x.id)===String(t.id));
+                          if(!tarea) return prev;
+                          if(tarea.trasladadaA){
+                            const r=calcularDeshacerTraslado(cur,fechaReporte,tarea);
+                            if(!r.ok){ aviso=r.motivo; return prev; }
+                            cur=r.next;
+                            tarea=nA3(cur[fechaReporte]).find(x=>String(x.id)===String(t.id))||tarea;
+                          }
+                          const patchF=aplicarCambioFrecuencia(tarea,o.patch,getElemFrecs,setElemFrecs);
+                          return {...cur,[fechaReporte]:nA3(cur[fechaReporte]).map(x=>String(x.id)===String(t.id)?{...x,...patchF}:x)};
+                        });
+                        setTimeout(()=>{ if(aviso) alert(aviso); },300);
+                      }):null} />
                   )}
                 </>
               );
