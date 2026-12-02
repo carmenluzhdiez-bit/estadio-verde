@@ -6,7 +6,7 @@ import * as React from "react";
 
 // ─── FIREBASE ────────────────────────────────────────────────────────────────
 import { initializeApp } from "firebase/app";
-import { getDatabase, ref, onValue, set as fbSet, update as fbUpdate, push as fbPush, get, runTransaction } from "firebase/database";
+import { getDatabase, goOnline, goOffline, ref, onValue, set as fbSet, update as fbUpdate, push as fbPush, get, runTransaction } from "firebase/database";
 import { getAuth, signInWithEmailAndPassword, sendPasswordResetEmail, signInAnonymously, signOut, onAuthStateChanged } from "firebase/auth";
 import { getFunctions, httpsCallable } from "firebase/functions";
 
@@ -29343,7 +29343,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-11-30.5";
+const BUILD_STAMP = "2026-12-02.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -29995,6 +29995,24 @@ export default function App() {
   const esProgramador = fbRol === "programador";
   const esGerencia = fbRol === "gerencia";
   const { pushActivo, activarPush } = usePushNotifications(esJefa);
+  // ── Refresco de datos: reconecta Firebase (todas las pantallas se re-sincronizan) ──
+  const [refrescando, setRefrescando] = useState(false);
+  const [ultRefresco, setUltRefresco] = useState(()=>new Date());
+  const refrescarDatos = React.useCallback(()=>{
+    setRefrescando(true);
+    try { goOffline(db); setTimeout(()=>{ try{ goOnline(db); }catch(e){} setUltRefresco(new Date()); setRefrescando(false); }, 700); }
+    catch(e){ setRefrescando(false); }
+  },[]);
+  useEffect(()=>{
+    let ultimo = Date.now();
+    const auto = ()=>{ if(Date.now()-ultimo<20000) return; ultimo=Date.now(); refrescarDatos(); };
+    const onVis = ()=>{ if(document.visibilityState==="visible") auto(); };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", auto);
+    window.addEventListener("focus", auto);
+    const iv = setInterval(()=>{ if(document.visibilityState==="visible") { try{ goOnline(db); }catch(e){} } }, 5*60*1000);
+    return ()=>{ document.removeEventListener("visibilitychange", onVis); window.removeEventListener("online", auto); window.removeEventListener("focus", auto); clearInterval(iv); };
+  },[refrescarDatos]);
   const [pushTokensMap, setPushTokensMap] = useState({});
   useEffect(()=>{ const un=onValue(ref(db,"pushTokens"),snap=>setPushTokensMap(snap.val()||{}),()=>{}); return ()=>{try{un();}catch(e){}}; },[]);
   useEffect(()=>{ window.__evWorkerId = workerLogueado||""; },[workerLogueado]);
@@ -31033,6 +31051,9 @@ export default function App() {
         })()}
         {/* Botón activar push — visible para todos los roles */}
         <div style={{padding:"4px 8px",flexShrink:0}}>
+          <button onClick={refrescarDatos} disabled={refrescando} title={"Actualizar datos ahora · última: "+ultRefresco.toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"})} style={{background:"rgba(96,165,250,0.12)",color:"#93c5fd",border:"1px solid rgba(96,165,250,0.3)",borderRadius:8,padding:"4px 10px",fontSize:11,cursor:"pointer",marginRight:6,fontFamily:"inherit"}}>
+            {refrescando?"⏳ Actualizando…":"🔄 Actualizar"}
+          </button>
           <button onClick={pushActivo?null:activarPush} title={pushActivo?"Notificaciones push activas en este dispositivo":"Activar notificaciones push"} style={{background:pushActivo?"rgba(52,211,153,0.15)":"rgba(251,191,36,0.1)",color:pushActivo?"#34d399":"#fbbf24",border:`1px solid ${pushActivo?"rgba(52,211,153,0.3)":"rgba(251,191,36,0.3)"}`,borderRadius:6,padding:"6px 10px",fontSize:10,cursor:pushActivo?"default":"pointer",whiteSpace:"nowrap"}}>
             {pushActivo?"🔔 Push ✓":"🔕 Push"}
           </button>
