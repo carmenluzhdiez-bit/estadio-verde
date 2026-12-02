@@ -29343,7 +29343,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-02.1";
+const BUILD_STAMP = "2026-12-02.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30013,6 +30013,49 @@ export default function App() {
     const iv = setInterval(()=>{ if(document.visibilityState==="visible") { try{ goOnline(db); }catch(e){} } }, 5*60*1000);
     return ()=>{ document.removeEventListener("visibilitychange", onVis); window.removeEventListener("online", auto); window.removeEventListener("focus", auto); clearInterval(iv); };
   },[refrescarDatos]);
+  // ── Reprogramar al marcar hecho: si una tarea con frecuencia se hizo HOY y quedó otra igual (mismo elemento y frecuencia)
+  // ya programada en un día futuro ANTES de su próxima fecha, se mueve a esa próxima fecha. Solo la corre Jefa/Programador. ──
+  useEffect(()=>{
+    if(!progReady || !esJefa || soloLectura) return;
+    const hoyR = fechaLocal();
+    const nA=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+    const hechasHoy = nA(tareasProg[hoyR]).filter(t=>t&&t.origenFrecId&&t.origenZid&&["hecha","completada"].includes(normalizarEstado(t.estado)));
+    if(!hechasHoy.length) return;
+    const fechasFut = Object.keys(tareasProg).filter(d=>d>hoyR).sort();
+    if(!fechasFut.length) return;
+    const sumar=(f,n)=>new Date(new Date(f+"T12:00:00").getTime()+n*86400000).toISOString().slice(0,10);
+    const movs=[]; // {id, desde, hasta}
+    const vistos=new Set();
+    hechasHoy.forEach(h=>{
+      const clave=[h.origenZid,h.origenEid,h.origenFrecId].join("|"); if(vistos.has(clave)) return; vistos.add(clave);
+      let frec=null;
+      try{ frec=getElemFrecs(h.origenZid,h.origenEid,null,h.origenEsCustom).find(f=>f.id===h.origenFrecId); }catch(e){ return; }
+      if(!frec||!frec.intervaloDias||frec.ultimaVez!==hoyR) return;
+      let prox = frec.proximaFechaManual || sumar(frec.ultimaVez, Number(frec.intervaloDias));
+      const proh=(frec.diasProhibidosGlobal||[]).map(Number);
+      for(let i=0;i<7;i++){ const dw=new Date(prox+"T12:00:00").getDay(); if(dw===0||proh.includes(dw)) prox=sumar(prox,1); else break; }
+      fechasFut.forEach(d=>{
+        if(d>=prox) return;
+        nA(tareasProg[d]).forEach(t=>{
+          if(!t||String(t.origenFrecId)!==String(h.origenFrecId)||String(t.origenZid)!==String(h.origenZid)||String(t.origenEid)!==String(h.origenEid)) return;
+          if(t.trasladadaA||!["pendiente","por_designar"].includes(normalizarEstado(t.estado))) return;
+          movs.push({id:t.id,desde:d,hasta:prox,clave});
+        });
+      });
+    });
+    if(!movs.length) return;
+    setTareasProg(prev=>{
+      const next={...prev};
+      movs.forEach(m=>{
+        const origen=nA(next[m.desde]); const t=origen.find(x=>x&&String(x.id)===String(m.id)); if(!t) return;
+        next[m.desde]=origen.filter(x=>!(x&&String(x.id)===String(m.id)));
+        const dest=nA(next[m.hasta]);
+        const yaEsta=dest.some(x=>x&&String(x.origenFrecId)===String(t.origenFrecId)&&String(x.origenZid)===String(t.origenZid)&&String(x.origenEid)===String(t.origenEid));
+        if(!yaEsta) next[m.hasta]=[...dest,{...t,fecha:m.hasta,reprogramadaPorFrecuencia:true,notas:((t.notas||"")+(t.notas?" | ":"")+"Reprogramada por frecuencia desde "+m.desde).slice(0,400)}];
+      });
+      return next;
+    });
+  },[tareasProg,progReady,esJefa,soloLectura]);
   const [pushTokensMap, setPushTokensMap] = useState({});
   useEffect(()=>{ const un=onValue(ref(db,"pushTokens"),snap=>setPushTokensMap(snap.val()||{}),()=>{}); return ()=>{try{un();}catch(e){}}; },[]);
   useEffect(()=>{ window.__evWorkerId = workerLogueado||""; },[workerLogueado]);
