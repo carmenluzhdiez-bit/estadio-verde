@@ -3728,7 +3728,15 @@ function HistorialProg({ tareas, setTareas, personal=[], MACROZONAS_BASE, zonas=
       ${porDesignarTotal>0?"<span>⬜ Por designar: "+porDesignarTotal+"</span>":""}
       ${noPudoTotal>0?"<span class=\"stat-bad\">🔴 No pudieron: "+noPudoTotal+"</span>":""}
       <span class="stat-pct">${pctTotal}% completado</span>
-      <span>${responsablesOrdenados.length} trabajador${responsablesOrdenados.length!==1?"es":""}</span>
+      ${(()=>{
+        const nrm=x=>String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+        const pers=(Array.isArray(personal)?personal:Object.values(personal||{})).map(p=>nrm(p&&p.nombre)).filter(Boolean);
+        const esDePersonal=r=>{ const n=nrm(r); return pers.length===0 ? n!=="sin asignar" : pers.some(p=>p===n||p.startsWith(n)||n.startsWith(p)); };
+        const personas=responsablesOrdenados.filter(r=>r!=="Sin asignar"&&esDePersonal(r));
+        const otros=responsablesOrdenados.filter(r=>!personas.includes(r));
+        const nOtras=otros.reduce((a,r)=>a+(porTrabImp[r]||[]).length,0);
+        return `<span>${personas.length} trabajador${personas.length!==1?"es":""}</span>`+(nOtras>0?`<span>· ${nOtras} tarea${nOtras!==1?"s":""} sin asignar</span>`:"");
+      })()}
     </div>
     ${secciones}
     <div class="pie">Estadio Español de Las Condes · Departamento de Áreas Verdes</div>
@@ -29343,7 +29351,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-02.2";
+const BUILD_STAMP = "2026-12-02.3";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
