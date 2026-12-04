@@ -72,11 +72,36 @@ function avisoErrorGuardado(path, err) {
 // ── Guardado de tareas por diferencias: cada dispositivo escribe SOLO lo que cambió, sobre la versión actual del servidor ──
 // Ejecuta una escritura con reintentos (2 s, 6 s, 15 s; si no hay conexión espera a que vuelva).
 // Si agota los intentos avisa con el cartel rojo y llama onFallo (para volver al estado real del servidor).
+// ── Estado global de guardado (para el aviso «Guardando… / Guardado / Sin guardar») ──
+const _guardado = { pend:0, fallo:0, falloEn:0, ultOk:0, subs:new Set() };
+const _guardadoNotif = () => { _guardado.subs.forEach(f=>{ try{ f({pend:_guardado.pend,fallo:_guardado.fallo,falloEn:_guardado.falloEn,ultOk:_guardado.ultOk}); }catch(e){} }); };
+function IndicadorGuardado(){
+  const [st,setSt]=React.useState({pend:_guardado.pend,fallo:_guardado.fallo,falloEn:_guardado.falloEn,ultOk:_guardado.ultOk});
+  const [lento,setLento]=React.useState(false);
+  const [okVisible,setOkVisible]=React.useState(false);
+  React.useEffect(()=>{ _guardado.subs.add(setSt); return ()=>{ _guardado.subs.delete(setSt); }; },[]);
+  React.useEffect(()=>{
+    if(st.pend>0){ const t=setTimeout(()=>setLento(true),8000); return ()=>clearTimeout(t); }
+    setLento(false);
+  },[st.pend>0]);
+  React.useEffect(()=>{
+    if(st.pend===0&&st.ultOk&&Date.now()-st.ultOk<3000){ setOkVisible(true); const t=setTimeout(()=>setOkVisible(false),2500); return ()=>clearTimeout(t); }
+  },[st.pend,st.ultOk]);
+  const base={position:"fixed",left:10,bottom:10,zIndex:9998,borderRadius:10,padding:"7px 12px",fontSize:12,fontFamily:"inherit",boxShadow:"0 2px 10px rgba(0,0,0,0.4)",maxWidth:"min(92vw,420px)"};
+  if(st.fallo>0) return <div style={{...base,background:"#7f1d1d",color:"#fecaca",border:"1px solid #f87171"}}>❌ No se pudo guardar un cambio. La pantalla se restauró con lo que hay en el servidor: revisa tus tareas y vuelve a marcar lo que falte. <button onClick={()=>{_guardado.fallo=0;_guardadoNotif();}} style={{marginLeft:6,background:"transparent",border:"1px solid #fecaca",color:"#fecaca",borderRadius:6,cursor:"pointer",fontSize:11}}>OK</button></div>;
+  if(st.pend>0&&lento) return <div style={{...base,background:"#78350f",color:"#fde68a",border:"1px solid #f59e0b"}}>⚠️ Sin guardar: {st.pend} cambio{st.pend!==1?"s":""} pendiente{st.pend!==1?"s":""}. Revisa tu señal y no cierres la app todavía.</div>;
+  if(st.pend>0) return <div style={{...base,background:"rgba(20,40,30,0.95)",color:"#93c5fd",border:"1px solid rgba(96,165,250,0.4)"}}>⏳ Guardando…</div>;
+  if(okVisible) return <div style={{...base,background:"rgba(20,60,40,0.95)",color:"#86efac",border:"1px solid rgba(52,211,153,0.5)"}}>✓ Guardado en el servidor</div>;
+  return null;
+}
 function escribirConReintento(path, accion, onFallo, intento=0){
   const esperas=[2000,6000,15000];
-  accion().catch(e=>{
+  if(intento===0){ _guardado.pend++; _guardadoNotif(); }
+  const fin=(ok)=>{ _guardado.pend=Math.max(0,_guardado.pend-1); if(ok) _guardado.ultOk=Date.now(); else { _guardado.fallo++; _guardado.falloEn=Date.now(); } _guardadoNotif(); };
+  accion().then(()=>fin(true)).catch(e=>{
     console.error("guardado falló:",path,e);
     if(intento>=esperas.length){
+      fin(false);
       avisoErrorGuardado(path,e);
       try{ onFallo&&onFallo(); }catch(_){}
       return;
@@ -6259,6 +6284,10 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                   ¿Terminaste todas las tareas del día?
                 </div>
                 <button onClick={()=>{
+                  if(_guardado.pend>0||_guardado.fallo>0){
+                    alert("Hay cambios que todavía no se guardan en el servidor. Espera el aviso «✓ Guardado en el servidor» (o revisa tu señal) antes de cerrar el turno.");
+                    return;
+                  }
                   if(misTargets.some(t=>t.estado==="no_pudo"&&(!t.notaWorker||!causaNoPudoDe(t)))){
                     alert("Hay tareas marcadas como 'No se pudo' sin causa o sin motivo. Elige la causa y escribe el motivo antes de cerrar el turno.");
                     return;
@@ -29351,7 +29380,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-04.1";
+const BUILD_STAMP = "2026-12-04.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -32578,6 +32607,7 @@ export default function App() {
             })()?(
               <div>
                 <button className="btn-g" style={{...S.btn,marginBottom:16}} onClick={()=>{esLocalRef.current=false;signOut(auth).catch(()=>{});setVistaWorker(false);setWorkerLogueado(null);setFbRol(null);setFbUser(null);}}>← Salir</button>
+                <IndicadorGuardado/>
                 <EvaluacionesTrabajador S={S} trabajador={(()=>{
                     const arr=Array.isArray(personal)?personal:Object.values(personal||{});
                     return workerLogueado
@@ -32997,6 +33027,7 @@ export default function App() {
           {vista==="memos"&&(
             <PanelMemos S={S} memosData={memosData} setMemosData={setMemosData} esJefa={esJefa&&!soloLectura} personal={personal}/>
           )}
+          <IndicadorGuardado/>
           {vista==="capacitacion"&&esJefa&&(
             <ErrorBoundary><PanelCapacitacion S={S} personal={personal} esJefa={esJefa&&!soloLectura}/></ErrorBoundary>
           )}
