@@ -29351,7 +29351,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-02.3";
+const BUILD_STAMP = "2026-12-04.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -29597,7 +29597,9 @@ export default function App() {
   const [tareasProg,     _setTareasProgRaw, progReady, _setTareasProgLocal] = useFirebaseState("prog",           {});
   const _setProgLocalRef = React.useRef(null); _setProgLocalRef.current = _setTareasProgLocal;
   // setTareasProg: actualiza la copia local y guarda en Firebase solo las tareas/campos que cambiaron
+  const ultEscrituraProgRef = React.useRef(0);
   const setTareasProg = React.useCallback((upd)=>{
+    ultEscrituraProgRef.current = Date.now();
     _setProgLocalRef.current(prev=>{
       const base = prev||{};
       const next = typeof upd==="function" ? upd(base) : upd;
@@ -30005,6 +30007,44 @@ export default function App() {
   const { pushActivo, activarPush } = usePushNotifications(esJefa);
   // ── Refresco de datos: reconecta Firebase (todas las pantallas se re-sincronizan) ──
   const [refrescando, setRefrescando] = useState(false);
+  const [conectadoFb, setConectadoFb] = useState(true);
+  const [ultSync, setUltSync] = useState(()=>new Date());
+  const tareasProgRef = React.useRef(tareasProg); tareasProgRef.current = tareasProg;
+  // Indicador de conexión con el servidor
+  useEffect(()=>{
+    const un = onValue(ref(db,".info/connected"), sn=>{ const c=!!sn.val(); setConectadoFb(c); if(c) setUltSync(new Date()); });
+    return ()=>un();
+  },[]);
+  // Revisión automática: cada 30 s compara las tareas de hoy y ayer con el servidor (lectura directa, sin caché) y corrige la pantalla si quedó desactualizada
+  useEffect(()=>{
+    if(!progReady) return;
+    let vivo=true;
+    const norm=v=>Array.isArray(v)?v.filter(x=>x!=null):(v&&typeof v==="object"?Object.values(v):[]);
+    const estable=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>{o[kk]=x[kk];return o;},{}):x);
+    const revisar=async()=>{
+      if(document.visibilityState!=="visible"||!auth.currentUser) return;
+      if(Date.now()-ultEscrituraProgRef.current<10000) return;
+      try{
+        const tok=await auth.currentUser.getIdToken();
+        const base=String((db.app&&db.app.options&&db.app.options.databaseURL)||"").replace(/\/$/,"");
+        if(!base) return;
+        const hoy=fechaLocal();
+        const ayer=new Date(new Date(hoy+"T12:00:00").getTime()-86400000).toISOString().slice(0,10);
+        for(const f of [hoy,ayer]){
+          const r=await fetch(`${base}/${ROOT}/prog/${f}.json?auth=${encodeURIComponent(tok)}`);
+          if(!r.ok) continue;
+          const remoto=norm(await r.json());
+          const local=norm((tareasProgRef.current||{})[f]);
+          if(vivo && estable(remoto)!==estable(local) && Date.now()-ultEscrituraProgRef.current>=10000){
+            _setTareasProgLocal(prev=>({...(prev||{}),[f]:remoto}));
+          }
+        }
+        if(vivo) setUltSync(new Date());
+      }catch(e){}
+    };
+    const iv=setInterval(revisar,30000);
+    return ()=>{ vivo=false; clearInterval(iv); };
+  },[progReady]);
   const [ultRefresco, setUltRefresco] = useState(()=>new Date());
   const refrescarDatos = React.useCallback(()=>{
     setRefrescando(true);
@@ -31102,8 +31142,8 @@ export default function App() {
         })()}
         {/* Botón activar push — visible para todos los roles */}
         <div style={{padding:"4px 8px",flexShrink:0}}>
-          <button onClick={refrescarDatos} disabled={refrescando} title={"Actualizar datos ahora · última: "+ultRefresco.toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"})} style={{background:"rgba(96,165,250,0.12)",color:"#93c5fd",border:"1px solid rgba(96,165,250,0.3)",borderRadius:8,padding:"4px 10px",fontSize:11,cursor:"pointer",marginRight:6,fontFamily:"inherit"}}>
-            {refrescando?"⏳ Actualizando…":"🔄 Actualizar"}
+          <button onClick={refrescarDatos} disabled={refrescando} title={(conectadoFb?"En vivo":"SIN CONEXIÓN con el servidor")+" · última revisión: "+ultSync.toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"})+" · pulsa para actualizar ahora"} style={{background:"rgba(96,165,250,0.12)",color:"#93c5fd",border:"1px solid rgba(96,165,250,0.3)",borderRadius:8,padding:"4px 10px",fontSize:11,cursor:"pointer",marginRight:6,fontFamily:"inherit"}}>
+            <span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",marginRight:6,background:conectadoFb?"#34d399":"#f87171"}}/>{refrescando?"⏳ Actualizando…":(conectadoFb?"🔄 Actualizar":"Sin conexión · 🔄")}
           </button>
           <button onClick={pushActivo?null:activarPush} title={pushActivo?"Notificaciones push activas en este dispositivo":"Activar notificaciones push"} style={{background:pushActivo?"rgba(52,211,153,0.15)":"rgba(251,191,36,0.1)",color:pushActivo?"#34d399":"#fbbf24",border:`1px solid ${pushActivo?"rgba(52,211,153,0.3)":"rgba(251,191,36,0.3)"}`,borderRadius:6,padding:"6px 10px",fontSize:10,cursor:pushActivo?"default":"pointer",whiteSpace:"nowrap"}}>
             {pushActivo?"🔔 Push ✓":"🔕 Push"}
