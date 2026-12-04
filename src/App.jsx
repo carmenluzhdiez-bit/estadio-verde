@@ -5058,19 +5058,71 @@ function AlertaClimaActual({ trabajador=null }){
   );
 }
 
+// ── Calor extremo (Res. Exenta 1302/2026 Seremi Salud RM; alertas declaradas por Senapred RM, nov–mar) ──
+const CALOR_NIVELES = {
+  verde:   {label:"Alerta Verde (temprana preventiva)", color:"#22c55e", icon:"🟢",
+    medidas:["Recordar autocuidado: sombrero, bloqueador FPS 30+, lentes con filtro UV, ropa clara y cómoda","Hidratación constante: agua potable disponible en terreno","Compresas frías en el botiquín de primeros auxilios","Puntos de hidratación / agua potable; islas de sombra cuando no hay sombra natural"]},
+  amarilla:{label:"Alerta Amarilla (calor intenso)", color:"#eab308", icon:"🟡",
+    medidas:["Reitera medidas de Alerta Verde","Ropa holgada/ligera de color claro; permitido uso de gorros, sombrillas u otros elementos que den sombra en terreno","Reforzar bloqueador, hidratación y protección UV","Actividades programadas entre 11:00 y 17:00: usar horario alternativo si no hay sombra disponible"]},
+  roja:    {label:"Alerta Roja (calor extremo)", color:"#ef4444", icon:"🔴",
+    medidas:["Reitera medidas de Alerta Verde y Amarilla","Evitar actividades al aire libre sin sombra ni puntos de hidratación entre 11:00 y 17:00 (se permiten en otros horarios)","Compresas frías disponibles para el trabajador afectado mientras se traslada a un centro asistencial o espera ambulancia"]},
+};
+// Criterios de la Res. 1302 (Tabla 7, Senapred/Minsal): Amarilla = Tmáx pronosticada ≥34 °C por ≥2 días;
+// Roja = ≥40 °C por 1 día o más, o ≥34 °C por ≥3 días (la declara Senapred previa mesa técnica/COGRID). ATP vigente nov–mar.
+const CALOR_T_AMARILLA = 34, CALOR_T_ROJA = 40;
+const CALOR_TMIN_NOCHE = 25; // consideración de mesa técnica para Alerta Roja (Tabla 7)
+function calorEvaluacion(vals, mins, idxHoy){ // orientación para la Jefa: cada criterio de la resolución y cuánto falta
+  const run = (arr,ini,umb)=>{ let a=ini,b=ini; if(!(arr[ini]>=umb)) return {n:0,a:ini,b:ini}; while(a>0&&arr[a-1]>=umb) a--; while(b<arr.length-1&&arr[b+1]>=umb) b++; return {n:b-a+1,a,b}; };
+  const r0 = run(vals,idxHoy,CALOR_T_AMARILLA), r1 = r0.n?r0:run(vals,Math.min(idxHoy+1,vals.length-1),CALOR_T_AMARILLA);
+  const acumHist = vals.slice(0,idxHoy).filter(t=>t>=CALOR_T_AMARILLA).length; // días ya registrados ≥34 (últimos 3)
+  const dias34 = r1.n, max = Math.max(...vals.slice(idxHoy));
+  const noches = mins ? vals.map((t,i)=>t>=CALOR_T_AMARILLA&&mins[i]>=CALOR_TMIN_NOCHE).slice(idxHoy) : [];
+  let nn=0, best=0; noches.forEach(x=>{ nn=x?nn+1:0; best=Math.max(best,nn); });
+  return [
+    {k:"am",grupo:"Amarilla",txt:`Máx. ≥ ${CALOR_T_AMARILLA} °C por ≥ 2 días seguidos`,cumple:dias34>=2,det:`${dias34} día(s) seguidos ≥ ${CALOR_T_AMARILLA} °C en el pronóstico`},
+    {k:"r40",grupo:"Roja",txt:`Máx. ≥ ${CALOR_T_ROJA} °C en 1 día o más`,cumple:max>=CALOR_T_ROJA,det:`máx. pronosticada en los próximos días: ${max} °C`},
+    {k:"r34",grupo:"Roja",txt:`Máx. ≥ ${CALOR_T_AMARILLA} °C por ≥ 3 días seguidos`,cumple:dias34>=3,det:`${dias34} día(s) seguidos${dias34>0&&dias34<3?` — faltan ${3-dias34}`:""}`},
+    {k:"hist",grupo:"Roja (mesa técnica)",txt:`Acumulación de días con máx. ≥ ${CALOR_T_AMARILLA} °C ya registrados + nuevos pronósticos ≥ ${CALOR_T_AMARILLA} °C`,cumple:acumHist>0&&dias34>0,det:`${acumHist} día(s) ≥ ${CALOR_T_AMARILLA} °C en los 3 días previos; ${dias34} en el pronóstico`},
+    {k:"noche",grupo:"Roja (mesa técnica)",txt:`Máx. ≥ ${CALOR_T_AMARILLA} °C con mínima nocturna ≥ ${CALOR_TMIN_NOCHE} °C por ≥ 3 días`,cumple:best>=3,det:mins?`${best} día(s) seguidos con ambas condiciones`:"sin datos de mínima"},
+  ];
+}
+function calorSugerido(tmaxDias, idxHoy){ // tmaxDias: máximas diarias consecutivas; idxHoy: posición de hoy
+  if(!tmaxDias||!tmaxDias.length) return null;
+  if(tmaxDias.slice(idxHoy).some(t=>t>=CALOR_T_ROJA)) return {nivel:"roja",motivo:`pronóstico ≥ ${CALOR_T_ROJA} °C`};
+  let ini = idxHoy; if(!(tmaxDias[ini]>=CALOR_T_AMARILLA)) ini = idxHoy+1;
+  if(!(tmaxDias[ini]>=CALOR_T_AMARILLA)) return null;
+  let a=ini, b=ini; while(a>0&&tmaxDias[a-1]>=CALOR_T_AMARILLA) a--; while(b<tmaxDias.length-1&&tmaxDias[b+1]>=CALOR_T_AMARILLA) b++;
+  const n=b-a+1;
+  if(n>=3) return {nivel:"roja",motivo:`${n} días seguidos con máx. ≥ ${CALOR_T_AMARILLA} °C`};
+  if(n>=2) return {nivel:"amarilla",motivo:`${n} días seguidos con máx. ≥ ${CALOR_T_AMARILLA} °C`};
+  return null;
+}
+function calorCol(h){ return h==="roja"?"#ef4444":h==="amarilla"?"#eab308":"#22c55e"; }
+
 // ── Informe del día: pronóstico de viento y UV para la jornada (07:00–19:00) ──
-function InformeClimaDia(){
+function InformeClimaDia({ esJefa=false }){
   const [pron, setPron] = React.useState(null);
+  const hoyCalor = fechaLocal();
+  const [calorHoy, setCalorHoy] = useFirebaseState(`calor_alerta/${hoyCalor}`, null);
+  const [tmaxDias, setTmaxDias] = React.useState(null); // {vals, idxHoy}
+  const mesHoy = new Date().getMonth()+1;
+  const enPeriodoCalor = mesHoy>=11 || mesHoy<=3; // activación Anexo Calor Extremo: noviembre a marzo
+  const nivRegistrado = calorHoy && CALOR_NIVELES[calorHoy.nivel] ? calorHoy.nivel : null;
+  const nivCalor = nivRegistrado || (enPeriodoCalor?"verde":null);
   React.useEffect(()=>{
     let vivo = true;
     (async()=>{
       try{
-        const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=-33.4127&longitude=-70.5775&hourly=wind_speed_10m,wind_gusts_10m,uv_index&wind_speed_unit=kmh&timezone=America/Santiago&forecast_days=1");
+        const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=-33.4127&longitude=-70.5775&hourly=wind_speed_10m,wind_gusts_10m,uv_index,temperature_2m,apparent_temperature&wind_speed_unit=kmh&timezone=America/Santiago&forecast_days=1");
         if(!r.ok) return;
         const j = await r.json();
         const h = j.hourly; if(!h?.time) return;
-        const filas = h.time.map((t,i)=>({hh:Number(t.slice(11,13)),hora:t.slice(11,16),vel:Math.round(h.wind_speed_10m[i]),raf:Math.round(h.wind_gusts_10m[i]),uv:Math.round(h.uv_index[i]*10)/10})).filter(x=>x.hh>=7&&x.hh<=19);
+        const filas = h.time.map((t,i)=>({hh:Number(t.slice(11,13)),hora:t.slice(11,16),vel:Math.round(h.wind_speed_10m[i]),raf:Math.round(h.wind_gusts_10m[i]),uv:Math.round(h.uv_index[i]*10)/10,t:Math.round(h.temperature_2m?.[i]??0),st:Math.round(h.apparent_temperature?.[i]??0)})).filter(x=>x.hh>=7&&x.hh<=19);
         if(vivo) setPron(filas);
+        try{
+          const r2 = await fetch("https://api.open-meteo.com/v1/forecast?latitude=-33.4127&longitude=-70.5775&daily=temperature_2m_max,temperature_2m_min&past_days=3&forecast_days=5&timezone=America/Santiago");
+          if(r2.ok){ const j2=await r2.json(); const d=j2.daily; if(d?.time){ const ih=d.time.indexOf(fechaLocal()); if(vivo&&ih>=0) setTmaxDias({vals:d.temperature_2m_max.map(x=>Math.round(x)),mins:(d.temperature_2m_min||[]).map(x=>Math.round(x)),idxHoy:ih,fechas:d.time}); } }
+        }catch(e){}
       }catch(e){}
     })();
     return ()=>{ vivo=false; };
@@ -5084,8 +5136,11 @@ function InformeClimaDia(){
   const uvMax = pron.reduce((a,x)=>x.uv>a.uv?x:a,pron[0]);
   const hUv = pron.filter(x=>x.uv>=6);
   const catU = u => u>=11?"Extremo":u>=8?"Muy alto":u>=6?"Alto":"Moderado/bajo";
-  const hayAlerta = nvMax>=1 || hUv.length>0;
-  const col = nvMax>=3?"#ef4444":nvMax>=2?"#f97316":hayAlerta?"#f59e0b":"#34d399";
+  const tMax = pron.reduce((a,x)=>x.t>a.t?x:a,pron[0]);
+  const stMax = pron.reduce((a,x)=>x.st>a.st?x:a,pron[0]);
+  const sugCalor = tmaxDias ? calorSugerido(tmaxDias.vals, tmaxDias.idxHoy) : null;
+  const hayAlerta = nvMax>=1 || hUv.length>0 || !!sugCalor || nivCalor==="amarilla" || nivCalor==="roja";
+  const col = nivCalor==="roja"?"#ef4444":nvMax>=3?"#ef4444":nvMax>=2?"#f97316":hayAlerta?"#f59e0b":"#34d399";
   const info = nvMax?ACCIONES_VIENTO_TURNO[nvMax]:null;
   return (
     <div style={{background:"rgba(0,0,0,0.22)",border:`1px solid ${col}66`,borderRadius:10,padding:"10px 14px",marginBottom:10}}>
@@ -5096,13 +5151,46 @@ function InformeClimaDia(){
       <div style={{fontSize:12,color:"#e5e7eb",lineHeight:1.5}}>
         ☀️ UV: máx. {uvMax.uv} a las {uvMax.hora} ({catU(uvMax.uv)}){hUv.length?<> · <b style={{color:"#fbbf24"}}>índice ≥ 6</b> entre {rango(hUv)}</>:""}
       </div>
+      <div style={{fontSize:12,color:"#e5e7eb",lineHeight:1.5}}>
+        🌡️ Calor: máx. {tMax.t} °C a las {tMax.hora} (sensación {stMax.st} °C)
+        {tmaxDias&&<span style={{opacity:0.85}}> · próximos días: {tmaxDias.vals.slice(tmaxDias.idxHoy,tmaxDias.idxHoy+4).map(v=>`${v}°`).join(" · ")}</span>}
+      </div>
+      {esJefa&&tmaxDias&&(()=>{ const ev=calorEvaluacion(tmaxDias.vals,tmaxDias.mins,tmaxDias.idxHoy); return (
+        <details style={{marginTop:4,fontSize:11,color:"#e5e7eb"}}>
+          <summary style={{cursor:"pointer",fontWeight:700,color:"#fbbf24"}}>🧭 Orientación para estar atenta: criterios de Alerta Amarilla/Roja ({ev.filter(e=>e.cumple).length} de {ev.length} se cumplen)</summary>
+          <div style={{marginTop:3,lineHeight:1.45}}>
+            {ev.map(e=><div key={e.k} style={{opacity:e.cumple?1:0.8}}>{e.cumple?"✅":"⬜"} <b>{e.grupo}:</b> {e.txt} <span style={{opacity:0.75}}>— {e.det}</span></div>)}
+            <div style={{fontSize:10,opacity:0.7,marginTop:3}}>Pronóstico Open-Meteo (referencial). Res. 1302 Tabla 7: la Alerta Roja depende de la evaluación regional (mesa técnica/COGRID) y la declara Senapred RM. Máximas diarias, hoy y próximos días: {tmaxDias.vals.slice(tmaxDias.idxHoy).join("° · ")}°.</div>
+          </div>
+        </details>); })()}
+      {sugCalor&&<div style={{fontSize:11.5,color:CALOR_NIVELES[sugCalor.nivel].color,fontWeight:700,lineHeight:1.4}}>
+        ⚠️ El pronóstico cumple el criterio de {CALOR_NIVELES[sugCalor.nivel].label.split(" (")[0]} ({sugCalor.motivo}). Referencial: la declara Senapred RM{sugCalor.nivel==="roja"?" previa mesa técnica":""}.
+        {esJefa&&nivRegistrado!==sugCalor.nivel&&<button onClick={()=>setCalorHoy({nivel:sugCalor.nivel,por:"Jefa DAV",ts:Date.now()})} style={{marginLeft:6,fontSize:10,padding:"1px 8px",borderRadius:10,cursor:"pointer",border:"1px solid currentColor",background:"transparent",color:"inherit",fontFamily:"inherit"}}>Registrar {sugCalor.nivel}</button>}
+      </div>}
+      <div style={{marginTop:4,padding:"6px 8px",borderRadius:8,background:nivCalor?`${calorCol(nivCalor)}22`:"rgba(255,255,255,0.04)",border:`1px solid ${nivCalor?calorCol(nivCalor):"rgba(255,255,255,0.12)"}66`}}>
+        <div style={{fontSize:12,fontWeight:700,color:nivCalor?calorCol(nivCalor):"#c0dac0"}}>
+          🔥 Exposición a calor extremo — {nivCalor?`${CALOR_NIVELES[nivCalor].icon} ${CALOR_NIVELES[nivCalor].label}${!nivRegistrado?" — vigente por período nov–mar":""}`:"fuera del período de activación (nov–mar)"}
+        </div>
+        {nivCalor&&<ul style={{margin:"3px 0 0 16px",padding:0,fontSize:11,color:"#fde68a",lineHeight:1.45}}>
+          {CALOR_NIVELES[nivCalor].medidas.map((m,i)=><li key={i}>{m}</li>)}
+        </ul>}
+        {nivCalor&&<div style={{fontSize:10,color:"#c0dac0",opacity:0.75,marginTop:3}}>Res. Exenta 1302/2026 Seremi Salud RM · alerta declarada por Senapred RM{nivRegistrado&&calorHoy?.por?` · registrada por ${calorHoy.por}`:""}</div>}
+        {esJefa&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:5,alignItems:"center"}}>
+          <span style={{fontSize:10,color:"#c0dac0"}}>Alerta de hoy:</span>
+          {[["","Sin alerta"],["verde","Verde"],["amarilla","Amarilla"],["roja","Roja"]].map(([k,l])=>(
+            <button key={k||"ninguna"} onClick={()=>setCalorHoy(k?{nivel:k,por:"Jefa DAV",ts:Date.now()}:null)}
+              style={{fontSize:10,padding:"2px 9px",borderRadius:12,cursor:"pointer",border:`1px solid ${k?calorCol(k):"rgba(255,255,255,0.25)"}`,
+                background:(nivRegistrado||"")===k?(k?calorCol(k):"rgba(255,255,255,0.18)"):"transparent",color:(nivRegistrado||"")===k?(k==="amarilla"?"#111":"#fff"):"#e5e7eb",fontFamily:"inherit"}}>{l}</button>
+          ))}
+        </div>}
+      </div>
       {info&&<div style={{fontSize:11,color:"#fde68a",marginTop:4}}>Resguardos: {info.acc.slice(0,3).join(" · ")}</div>}
       <div style={{fontSize:10,color:"#c0dac0",opacity:0.7,marginTop:3}}>Pronóstico Open-Meteo, jornada 07:00–19:00</div>
     </div>
   );
 }
-function AlertaClimaTurno({ trabajador=null }){
-  return <><InformeClimaDia/><AlertaClimaActual trabajador={trabajador}/></>;
+function AlertaClimaTurno({ trabajador=null, esJefa=false }){
+  return <><InformeClimaDia esJefa={esJefa}/><AlertaClimaActual trabajador={trabajador}/></>;
 }
 
 // ── Nota del día para un trabajador/supervisor (la escribe jefa o programador) ──
@@ -5674,7 +5762,7 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
 
       <div style={{padding:"16px 14px",maxWidth:600,margin:"0 auto"}}>
 
-        {fechaVer===hoy&&<AlertaClimaTurno trabajador={trabajador}/>}
+        {fechaVer===hoy&&<AlertaClimaTurno trabajador={trabajador} esJefa={!!esJefaApp}/>}
         <NotaDiaTrabajador key={`${fechaVer}_${trabajador.id}`} trabajador={trabajador} fecha={fechaVer} puedeEscribir={!!esJefaApp}/>
         <NotaDiaTrabajador key={`sig_${_diaSigNota(fechaVer)}_${trabajador.id}`} trabajador={trabajador} fecha={_diaSigNota(fechaVer)} puedeEscribir={!!esJefaApp}/>
 
@@ -29380,7 +29468,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-04.2";
+const BUILD_STAMP = "2026-12-04.5";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -31182,7 +31270,7 @@ export default function App() {
 
       <div style={S.main}>
         {/* Banner de alerta de clima (viento/UV) — jefa, programador y gerencia; trabajadores y supervisores lo ven dentro de su turno (con «Leída») */}
-        {!(vista==="miturno"&&(rolLogueado==="trabajador"||rolLogueado==="supervisor"))&&<AlertaClimaTurno/>}
+        {!(vista==="miturno"&&(rolLogueado==="trabajador"||rolLogueado==="supervisor"))&&<AlertaClimaTurno esJefa={!!esJefa&&!soloLectura}/>}
         {/* Banner modo solo lectura para Gerencia */}
         {soloLectura&&(
           <div style={{background:"rgba(245,158,11,0.1)",border:"1px solid rgba(245,158,11,0.3)",borderRadius:8,padding:"8px 16px",marginBottom:12,display:"flex",alignItems:"center",gap:10}}>
