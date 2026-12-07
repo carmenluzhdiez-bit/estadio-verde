@@ -29481,7 +29481,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-07.1";
+const BUILD_STAMP = "2026-12-07.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -31488,13 +31488,27 @@ export default function App() {
             {(fbRol==="jefa"||fbRol==="supervisor"||fbRol==="programador")&&(()=>{
               const hoyPG = fechaLocal();
               const normArrPG = v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+              // Mismo criterio que «Proponer del día»: solo lo realmente pendiente (sin trasladadas,
+              // sin «No pudo», sin canceladas ni lo ya resuelto en otra fecha).
+              const finalesPG = ["hecha","completada","no_pudo","cancelada"];
+              const idsResPG = new Set(), ultHechaPG = {};
+              const clavePG = t=>`${(t.zona||"").trim().toLowerCase()}|${(t.elemento||"").trim().toLowerCase()}|${(t.tarea||"").trim().toLowerCase()}`;
+              Object.keys(tareasProg||{}).forEach(fk=>{
+                normArrPG(tareasProg[fk]).forEach(t=>{
+                  if(!t) return;
+                  const e=normalizarEstado(t.estado);
+                  if(["hecha","completada","no_pudo"].includes(e)){ idsResPG.add(t.id); if(t.origenTareaId) idsResPG.add(t.origenTareaId); }
+                  if(e==="hecha"&&!t.trasladadaA){ const k=clavePG(t); if(!ultHechaPG[k]||fk>ultHechaPG[k]) ultHechaPG[k]=fk; }
+                });
+              });
               const pendientesAnteriores = [];
               Object.keys(tareasProg||{}).forEach(fechaK=>{
                 if(fechaK>=hoyPG) return; // solo días anteriores a hoy
                 normArrPG(tareasProg[fechaK]).forEach(t=>{
-                  if(!["hecha","completada","cancelada"].includes(t.estado)){
-                    pendientesAnteriores.push({...t, fecha:fechaK});
-                  }
+                  if(!t||t.trasladadaA||idsResPG.has(t.id)) return;
+                  if(finalesPG.includes(normalizarEstado(t.estado))) return;
+                  if(ultHechaPG[clavePG(t)]&&ultHechaPG[clavePG(t)]>=fechaK) return;
+                  pendientesAnteriores.push({...t, fecha:fechaK});
                 });
               });
               if(pendientesAnteriores.length===0) return null;
@@ -31502,12 +31516,12 @@ export default function App() {
               pendientesAnteriores.forEach(t=>{ if(!porFecha[t.fecha]) porFecha[t.fecha]=[]; porFecha[t.fecha].push(t); });
               const fechasOrdenadas = Object.keys(porFecha).sort((a,b)=>b.localeCompare(a));
               return (
-                <div style={{...S.card,padding:16,marginBottom:20,border:"1px solid rgba(245,158,11,0.35)",background:"rgba(245,158,11,0.05)"}}>
-                  <div style={{fontFamily:"'Playfair Display',serif",fontSize:15,fontWeight:700,color:"#fbbf24",marginBottom:8}}>
-                    ⚠️ {pendientesAnteriores.length} tarea(s) de días anteriores sin marcar
-                  </div>
-                  <div style={{fontSize:12,color:"#c0a06a",marginBottom:10}}>
-                    Quedaron pendientes/sin cerrar en días ya pasados — revísalas en Historial antes de que se acumulen.
+                <details style={{...S.card,padding:"10px 14px",marginBottom:16,border:"1px solid rgba(245,158,11,0.35)",background:"rgba(245,158,11,0.05)"}}>
+                  <summary style={{cursor:"pointer",fontSize:13,fontWeight:700,color:"#fbbf24"}}>
+                    ⚠️ {pendientesAnteriores.length} tarea(s) pendiente(s) de días anteriores — en {fechasOrdenadas.length} día(s) <span style={{fontWeight:400,color:"#c0a06a",fontSize:11}}>(ver detalle)</span>
+                  </summary>
+                  <div style={{fontSize:11,color:"#c0a06a",margin:"8px 0"}}>
+                    Se ofrecen al pulsar «Proponer del día» en PROGRAMA. Este aviso baja solo cuando las programas, las marcas o las eliminas.
                   </div>
                   <div style={{display:"flex",flexDirection:"column",gap:4,maxHeight:180,overflowY:"auto",marginBottom:12}}>
                     {fechasOrdenadas.map(fk=>(
@@ -31528,9 +31542,10 @@ export default function App() {
                         const aEliminar = pendientesAnteriores.filter(t=>t.fecha<fechaCorte);
                         if(aEliminar.length===0){ alert("No hay tareas pendientes antes de esa fecha."); return; }
                         if(!window.confirm(`¿Eliminar ${aEliminar.length} tarea(s) pendiente(s) de días anteriores al ${fechaCorte}?\n\nIrán a la papelera (Historial → 🗑 Papelera) y podrás restaurarlas durante ${PAPELERA_DIAS} días.`)) return;
+                        const idsDel = new Set(aEliminar.map(t=>String(t.id)));
                         Object.keys(tareasProg||{}).forEach(fk=>{
                           if(fk>=fechaCorte) return;
-                          const rem = normArrPG(tareasProg[fk]).filter(t=>!["hecha","completada","cancelada"].includes(t.estado));
+                          const rem = normArrPG(tareasProg[fk]).filter(t=>t&&idsDel.has(String(t.id)));
                           if(rem.length) enviarAPapelera(fk,rem,"limpieza masiva de pendientes antiguos");
                         });
                         setTareasProg(prev=>{
@@ -31538,7 +31553,7 @@ export default function App() {
                           Object.keys(nuevo).forEach(fk=>{
                             if(fk>=fechaCorte) return;
                             const arr = normArrPG(nuevo[fk]);
-                            nuevo[fk] = arr.filter(t=>["hecha","completada","cancelada"].includes(t.estado));
+                            nuevo[fk] = arr.filter(t=>!(t&&idsDel.has(String(t.id))));
                           });
                           return nuevo;
                         });
@@ -31548,7 +31563,7 @@ export default function App() {
                       </button>
                     </div>
                   )}
-                </div>
+                </details>
               );
             })()}
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:14,marginBottom:14}}>
