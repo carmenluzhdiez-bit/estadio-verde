@@ -291,6 +291,19 @@ const estacionDeFecha = (fechaStr) => {
 // Calcula la próxima fecha en que corresponde una tarea de frecuencia f, evaluada respecto a una fecha de referencia (refFecha, normalmente "hoy")
 // Regla general: si la fecha calculada cae domingo, se corre al sábado anterior (no se
 // pospone al lunes) — aplica a cualquier tarea con frecuencia, en cualquier macrozona.
+// Si la fecha natural (última vez + intervalo) cae en día prohibido o domingo, se usa el día permitido
+// más cercano HACIA ATRÁS (nunca antes del día siguiente a la última vez); si no hay, se avanza.
+// No aplica a fechas puestas a mano (proximaFechaManual).
+const ajustarProximaPorProhibidos = (proxima, f) => {
+  const proh=(f.diasProhibidosGlobal||[]).map(Number);
+  const malo=d=>d.getDay()===0||proh.includes(d.getDay());
+  if(!malo(proxima)) return proxima;
+  const minT = f.ultimaVez ? new Date(f.ultimaVez+"T12:00:00").getTime()+86400000 : -Infinity;
+  for(let i=1;i<=6;i++){ const c=new Date(proxima.getTime()-i*86400000); if(c.getTime()<minT) break; if(!malo(c)) return c; }
+  let c=new Date(proxima.getTime());
+  for(let i=0;i<8;i++){ if(!malo(c)) return c; c=new Date(c.getTime()+86400000); }
+  return proxima;
+};
 const calcProximaFrecGlobal = (f, refFecha) => {
   const ref = new Date(refFecha+"T12:00:00");
   const prohibidosGlobal = (f.diasProhibidosGlobal||[]).map(Number);
@@ -307,7 +320,7 @@ const calcProximaFrecGlobal = (f, refFecha) => {
     if(refDow===0 || prohibidosGlobal.includes(refDow)) return null;
     let proxima = f.proximaFechaManual
       ? new Date(f.proximaFechaManual+"T12:00:00")
-      : new Date(new Date(f.ultimaVez+"T12:00:00").getTime() + Number(f.intervaloDias)*24*60*60*1000);
+      : ajustarProximaPorProhibidos(new Date(new Date(f.ultimaVez+"T12:00:00").getTime() + Number(f.intervaloDias)*24*60*60*1000), f);
     const diff = Math.round((proxima-ref)/(24*60*60*1000));
     // La fecha "correspondiente" pasa a ser la del día que se está programando (que ya sabemos es
     // válido), no la fecha natural sin ajustar — así el resto del sistema (duplicados, movidas) la
@@ -9411,7 +9424,7 @@ function FrecuenciasPanel({ zid, eid, tipo, isCustom, S, getFrecs, setFrecs }) {
     if(!f.ultimaVez && !f.proximaFechaManual) return null;
     let proxima = f.proximaFechaManual
       ? new Date(f.proximaFechaManual+"T12:00:00")
-      : new Date(new Date(f.ultimaVez+"T12:00:00").getTime() + Number(f.intervaloDias)*24*60*60*1000);
+      : ajustarProximaPorProhibidos(new Date(new Date(f.ultimaVez+"T12:00:00").getTime() + Number(f.intervaloDias)*24*60*60*1000), f);
     const prohibidosGlobal = (f.diasProhibidosGlobal||[]).map(Number);
     // Solo para MOSTRAR una fecha de referencia en el formulario — avanza al próximo día válido
     // (nunca retrocede) para no mostrar una fecha pasada. La tarea en sí no se propone según esta
@@ -29468,7 +29481,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-04.5";
+const BUILD_STAMP = "2026-12-07.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30196,7 +30209,7 @@ export default function App() {
       let frec=null;
       try{ frec=getElemFrecs(h.origenZid,h.origenEid,null,h.origenEsCustom).find(f=>f.id===h.origenFrecId); }catch(e){ return; }
       if(!frec||!frec.intervaloDias||frec.ultimaVez!==hoyR) return;
-      let prox = frec.proximaFechaManual || sumar(frec.ultimaVez, Number(frec.intervaloDias));
+      let prox = frec.proximaFechaManual || ajustarProximaPorProhibidos(new Date(sumar(frec.ultimaVez, Number(frec.intervaloDias))+"T12:00:00"),frec).toISOString().slice(0,10);
       const proh=(frec.diasProhibidosGlobal||[]).map(Number);
       for(let i=0;i<7;i++){ const dw=new Date(prox+"T12:00:00").getDay(); if(dw===0||proh.includes(dw)) prox=sumar(prox,1); else break; }
       fechasFut.forEach(d=>{
@@ -30483,7 +30496,7 @@ export default function App() {
           let prox=null;
           if(f.intervaloDias){
             if(f.proximaFechaManual) prox=f.proximaFechaManual;
-            else if(f.ultimaVez) prox=ymd(new Date(new Date(f.ultimaVez+"T12:00:00").getTime()+Number(f.intervaloDias)*86400000));
+            else if(f.ultimaVez) prox=ymd(ajustarProximaPorProhibidos(new Date(new Date(f.ultimaVez+"T12:00:00").getTime()+Number(f.intervaloDias)*86400000),f));
           } else {
             const ref = hoyD.getDay()===0 ? new Date(hoyD.getTime()+86400000) : hoyD;
             const r = calcProximaFrecGlobal(f, ymd(ref));
