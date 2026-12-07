@@ -2463,6 +2463,14 @@ function PanelGestion({ S, tareasProg, setTareas=()=>{}, esJefa=false, personal=
   );
 }
 
+// «Reparación de sistema de riego»: tarea que dice reparar/reparación y se refiere a riego (en la tarea o en el elemento)
+const esReparacionRiego = (t) => {
+  const n = x => (x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const tarea = n(t?.tarea), elem = n(t?.elemento);
+  if(!tarea.includes("repar")) return false;
+  const re = /riego|aspersor|valvula|tuberia|pop.?up|electrovalvula/;
+  return re.test(tarea) || re.test(elem);
+};
 function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_BASE, personal, incidenciasFito=[], esJefa=false, frecEstado=[], zonasCat=[], onCorregir=null }) {
   // Resuelve el nombre de zona de una tarea a su macrozona (con nombres/categorías personalizados y sub‑zonas como «Piscina Exterior Poniente»)
   const _nzR = x=>_normTxtRM(x).trim();
@@ -2532,13 +2540,14 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
     Riego:["riego","regar"], Fumigación:["fumig","hongos","plaga"],
     Limpieza:["limpie","limpieza","sopla","barrid"], Aireación:["airead"],
     Desmalezado:["desmaleza","maleza"], Medición:["medici","altura","humedad"],
-    Revisión:["revisi"], Orillado:["orill"], Otros:[]
+    Revisión:["revisi"], Orillado:["orill"], "Reparación riego":[], Otros:[]
   };
 
   const getTipo = (t) => {
+    if(esReparacionRiego(t)) return "Reparación riego";
     const tl=(t.tarea||"").toLowerCase();
     for(const [k,kws] of Object.entries(CATS_TIPO)){
-      if(k==="Otros") continue;
+      if(k==="Otros"||!kws.length) continue;
       if(kws.some(kw=>tl.includes(kw))) return k;
     }
     return "Otros";
@@ -2585,7 +2594,14 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
       porTipo[tipo].total++; if(esHecha(t)) porTipo[tipo].hechas++;
     });
     Object.keys(lluviaPorTrab).forEach(r=>{ if(!porTrab[r]) porTrab[r]={total:0,hechas:0,noPudo:0,pend:0}; porTrab[r].lluvia=lluviaPorTrab[r]; });
-    return {total,hechas,noPudo,pend,pct,totTiempo,hechasTiempo,pctTiempo,porTrab,porZona,porCategoria,porTipo,
+    const rrList = tareas.filter(esReparacionRiego);
+    const reparRiego = { list:rrList, total:rrList.length, hechas:rrList.filter(esHecha).length,
+      noPudo:rrList.filter(t=>normalizarEstado(t.estado)==="no_pudo").length,
+      pend:rrList.filter(t=>["pendiente","por_designar","en_curso"].includes(normalizarEstado(t.estado))).length, porZona:{}, porTrab:{} };
+    rrList.forEach(t=>{ const z=t.zona||"Sin zona", r=t.responsable||"Sin asignar";
+      (reparRiego.porZona[z] ||= {total:0,hechas:0}).total++; if(esHecha(t)) reparRiego.porZona[z].hechas++;
+      if(!esJefaNombre(r,personal)){ (reparRiego.porTrab[r] ||= {total:0,hechas:0}).total++; if(esHecha(t)) reparRiego.porTrab[r].hechas++; } });
+    return {total,hechas,noPudo,pend,pct,totTiempo,hechasTiempo,pctTiempo,porTrab,porZona,porCategoria,porTipo,reparRiego,
       lluviaList, humedadList, humedad:humedadList.length, movidasList, lluvia:lluviaList.length, movidas:movidasList.length,
       noPudoList:tareas.filter(t=>normalizarEstado(t.estado)==="no_pudo"),
       // Cierres sectoriales: fitosanitario, recuperación, evento/montaje
@@ -2652,13 +2668,21 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
 
   const hTrab=(st)=>`<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">Desempeño por trabajador</h3><table class="num" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px"><tr style="background:${V};color:#fff"><th style="padding:5px 8px;text-align:left">Trabajador</th><th style="padding:5px;text-align:center">Total</th><th style="padding:5px;text-align:center">Realizadas</th><th style="padding:5px;text-align:center">No realizó</th><th style="padding:5px;text-align:center">🌧️ Lluvia</th><th style="padding:5px;text-align:center">%</th></tr>${Object.entries(st.porTrab).sort((a,b)=>b[1].hechas-a[1].hechas).map(([n,d],i)=>{const p=d.total?Math.round(d.hechas/d.total*100):0;return `<tr style="background:${i%2===0?"#fff":"#f5fbf5"}"><td style="padding:4px 8px;font-weight:600">${n}</td><td style="padding:4px;text-align:center">${d.total}</td><td style="padding:4px;text-align:center;color:#166534;font-weight:600">${d.hechas}</td><td style="padding:4px;text-align:center;color:${d.noPudo>0?"#991b1b":"#6b7280"}">${d.noPudo||"—"}</td><td style="padding:4px;text-align:center;color:${d.lluvia>0?"#1e40af":"#6b7280"}">${d.lluvia||"—"}</td><td style="padding:4px;text-align:center;font-weight:700;color:${p>=80?"#166534":p>=50?"#92400e":"#991b1b"};min-width:70px">${p}%${bar(p)}</td></tr>`;}).join("")}</table>`;
 
-  const hTipos=(st)=>{const a=Object.entries(st.porTipo).filter(([,d])=>d.total>0).sort((a,b)=>b[1].total-a[1].total);if(!a.length)return "";return `<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">Resumen por tipo de actividad</h3><table class="num" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px"><tr style="background:${V};color:#fff"><th style="padding:5px 8px;text-align:left">Actividad</th><th style="padding:5px;text-align:center">Total</th><th style="padding:5px;text-align:center">Realizadas</th><th style="padding:5px;text-align:center">%</th></tr>${a.map(([tipo,d],i)=>{const p=d.total?Math.round(d.hechas/d.total*100):0;return `<tr style="background:${i%2===0?"#fff":"#f5fbf5"}"><td style="padding:4px 8px;font-weight:600">${tipo}</td><td style="padding:4px;text-align:center">${d.total}</td><td style="padding:4px;text-align:center;color:#166534;font-weight:600">${d.hechas}</td><td style="padding:4px;text-align:center;font-weight:700;color:${p>=80?"#166534":p>=50?"#92400e":"#991b1b"};min-width:70px">${p}%${bar(p)}</td></tr>`;}).join("")}</table>`;};
+  const hEmergentes=(lista)=>{ const L=(lista||[]).filter(t=>t&&t.emergente); if(!L.length) return "";
+    const cnt=(f)=>Object.entries(L.reduce((a,t)=>{const k=f(t)||"Sin dato"; a[k]=(a[k]||0)+1; return a;},{})).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${k}: ${n}`).join(" · ");
+    return `<h3 style="color:#b45309;border-bottom:2px solid #b45309;padding-bottom:3px;margin:14px 0 8px;font-size:13px">➕ Tareas emergentes del turno (${L.length})</h3><div style="font-size:10px;color:#555;margin-bottom:4px">Registradas por el trabajador durante el turno (no estaban programadas). Se cuentan como realizadas en el cumplimiento general.<br>Por trabajador: ${cnt(t=>t.responsable)}<br>Por zona: ${cnt(t=>t.zona)}</div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#b45309;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Observación</th></tr>${L.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#fffbeb"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia||""}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px">${(t.notas&&t.notas!=="Tarea emergente del turno")?t.notas:""}</td></tr>`).join("")}</table>`; };
+  const hReparRiego=(st)=>{const r=st.reparRiego; if(!r||!r.total) return ""; const pr=Math.round(r.hechas/r.total*100);
+    const fz=Object.entries(r.porZona).sort((a,b)=>b[1].total-a[1].total).map(([z,d])=>`${z}: ${d.hechas}/${d.total}`).join(" · ");
+    const ft=Object.entries(r.porTrab).sort((a,b)=>b[1].total-a[1].total).map(([z,d])=>`${z}: ${d.hechas}/${d.total}`).join(" · ");
+    return `<h3 style="color:#0e7490;border-bottom:2px solid #0e7490;padding-bottom:3px;margin:14px 0 8px;font-size:13px">🔧 Reparación de sistema de riego (${r.total})</h3><div style="font-size:11px;margin-bottom:4px"><b>${r.hechas}</b> realizadas · <b>${r.pend}</b> pendientes · <b>${r.noPudo}</b> no realizadas — cumplimiento <b>${pr}%</b></div><div style="font-size:10px;color:#555;margin-bottom:4px">Por zona: ${fz||"—"}<br>Por trabajador: ${ft||"—"}</div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#0e7490;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona / Elemento</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Estado</th></tr>${r.list.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#ecfeff"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia||""}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}${t.elemento?" · "+t.elemento:""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px">${esHecha(t)?"Realizada":normalizarEstado(t.estado)==="no_pudo"?"No realizada":"Pendiente"}</td></tr>`).join("")}</table>`;};
+  const hTipos0=(st)=>{const a=Object.entries(st.porTipo).filter(([,d])=>d.total>0).sort((a,b)=>b[1].total-a[1].total);if(!a.length)return "";return `<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">Resumen por tipo de actividad</h3><table class="num" style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px"><tr style="background:${V};color:#fff"><th style="padding:5px 8px;text-align:left">Actividad</th><th style="padding:5px;text-align:center">Total</th><th style="padding:5px;text-align:center">Realizadas</th><th style="padding:5px;text-align:center">%</th></tr>${a.map(([tipo,d],i)=>{const p=d.total?Math.round(d.hechas/d.total*100):0;return `<tr style="background:${i%2===0?"#fff":"#f5fbf5"}"><td style="padding:4px 8px;font-weight:600">${tipo}</td><td style="padding:4px;text-align:center">${d.total}</td><td style="padding:4px;text-align:center;color:#166534;font-weight:600">${d.hechas}</td><td style="padding:4px;text-align:center;font-weight:700;color:${p>=80?"#166534":p>=50?"#92400e":"#991b1b"};min-width:70px">${p}%${bar(p)}</td></tr>`;}).join("")}</table>`;};
+  const hTipos=(st)=>hTipos0(st)+hReparRiego(st);
 
   const hCats=(st,titulo)=>{const cats=Object.entries(st.porCategoria).filter(([,d])=>d.total>0).sort((a,b)=>b[1].total-a[1].total);if(!cats.length)return "";return `<h3 style="color:${V};border-bottom:2px solid ${V};padding-bottom:3px;margin:14px 0 8px;font-size:13px">${titulo}</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:start">${cats.map(([cat,dat])=>{const pC=dat.total?Math.round(dat.hechas/dat.total*100):0;const tps={};dat.tareas.forEach(t=>{const tp=getTipo(t);if(!tps[tp])tps[tp]={total:0,hechas:0};tps[tp].total++;if(esHecha(t))tps[tp].hechas++;});const np=dat.tareas.filter(t=>t.estado==="no_pudo");return `<div style="border:1px solid #bcd6c3;border-radius:6px;overflow:hidden;break-inside:avoid"><div style="background:#e3f1e7;border-bottom:2px solid ${V};color:${V};padding:5px 9px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-weight:700;font-size:11.5px">${cat}</span><span style="font-size:10.5px;font-weight:700;color:${colPct(pC)}">${dat.hechas}/${dat.total} · ${pC}%</span></div><div style="padding:4px 9px 3px;font-size:9px;color:#4b5563;line-height:1.35"><b style="color:${V}">${cat==="Otras zonas"?"Tareas sin zona definida (ej. emergentes con «Otra zona»):":"Incluye:"}</b> ${cat==="Otras zonas"?[...new Set(dat.tareas.map(t=>`${t.tarea||"Tarea"} — ${(t.responsable||"").split(" ")[0]||"s/r"}, ${t.fechaDia||""}${t.notas&&t.emergente?" ("+t.notas+")":""}`))].sort(cmpEs).join(" · "):[...new Set(dat.tareas.map(t=>t.zona||"Sin zona"))].sort(cmpEs).join(" · ")}</div><table class="card" style="border-collapse:collapse;font-size:10px;margin:3px 6px 5px;width:calc(100% - 12px)"><tr style="background:${VL}"><th style="padding:3px 6px;text-align:left">Tipo</th><th style="padding:3px;text-align:center">Total</th><th style="padding:3px;text-align:center">Real.</th><th style="padding:3px;text-align:center">%</th></tr>${Object.entries(tps).filter(([,d])=>d.total>0).sort((a,b)=>b[1].total-a[1].total).map(([tp,td],i)=>{const p3=td.total?Math.round(td.hechas/td.total*100):0;return `<tr style="background:${i%2===0?"#fff":"#f9fdf9"}"><td style="padding:3px 6px">${tp}</td><td style="padding:3px;text-align:center">${td.total}</td><td style="padding:3px;text-align:center;color:#166534;font-weight:600">${td.hechas}</td><td style="padding:3px;text-align:center;font-weight:700;color:${p3>=80?"#166534":p3>=50?"#92400e":"#991b1b"};min-width:60px">${p3}%${bar(p3)}</td></tr>`;}).join("")}</table>${np.length>0?`<div style="padding:4px 10px;background:#fff8f0;font-size:10px;border-top:1px solid #fcd34d"><strong style="color:#92400e">No realizadas: </strong>${np.map(t=>`${t.fechaDia} ${t.tarea||""}${t.motivo?" ("+t.motivo+")":""}`).join(" · ")}</div>`:""}</div>`;}).join("")}</div>`;};
 
   const hLluvia=(st)=>{if(!(st.lluviaList||[]).length)return "";return `<h3 style="color:#1e40af;border-bottom:2px solid #1e40af;padding-bottom:3px;margin:14px 0 8px;font-size:13px">🌧️ No se pudo por lluvia — reprogramadas (${st.lluviaList.length})</h3><div style="font-size:10px;color:#555;margin-bottom:4px">No cuentan como incumplimiento: son tareas que el clima impidió y se reprogramaron.</div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#1e40af;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona / Elemento</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Reprogramada para</th></tr>${st.lluviaList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#eff6ff"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}${t.elemento?" · "+t.elemento:""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px">${t.trasladadaA||"—"}</td></tr>`).join("")}</table>`;};
   const hHumedad=(st)=>{if(!(st.humedadList||[]).length)return "";return `<h3 style="color:#166534;border-bottom:2px solid #166534;padding-bottom:3px;margin:14px 0 8px;font-size:13px">💧 Riego no necesario por suelo húmedo (${st.humedadList.length})</h3><div style="font-size:10px;color:#555;margin-bottom:4px">Revisado en terreno: no cuentan como incumplimiento.</div><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#166534;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona / Elemento</th><th style="padding:5px;text-align:left">Responsable</th></tr>${st.humedadList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#f0fdf4"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia||""}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}${t.elemento?" · "+t.elemento:""}</td><td style="padding:4px 8px">${t.responsable||""}</td></tr>`).join("")}</table>`;};
-  const hNoPudo=(st)=>{const base=!st.noPudoList.length?"":`<h3 style="color:#991b1b;border-bottom:2px solid #991b1b;padding-bottom:3px;margin:14px 0 8px;font-size:13px">Tareas no realizadas (${st.noPudoList.length})</h3><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#991b1b;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Motivo</th></tr>${st.noPudoList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#fff5f5"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px;color:#991b1b;font-style:italic">${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} ${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} {t.notaWorker||t.motivo||"Sin motivo"}</td></tr>`).join("")}</table>`;return base+hLluvia(st)+hHumedad(st);};
+  const hNoPudo=(st)=>{const base=!st.noPudoList.length?"":`<h3 style="color:#991b1b;border-bottom:2px solid #991b1b;padding-bottom:3px;margin:14px 0 8px;font-size:13px">Tareas no realizadas (${st.noPudoList.length})</h3><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="background:#991b1b;color:#fff"><th style="padding:5px 8px;text-align:left">Fecha</th><th style="padding:5px;text-align:left">Tarea</th><th style="padding:5px;text-align:left">Zona</th><th style="padding:5px;text-align:left">Responsable</th><th style="padding:5px;text-align:left">Motivo</th></tr>${st.noPudoList.map((t,i)=>`<tr style="background:${i%2===0?"#fff":"#fff5f5"}"><td style="padding:4px 8px;white-space:nowrap">${t.fechaDia}</td><td style="padding:4px 8px">${t.tarea||""}</td><td style="padding:4px 8px">${t.zona||""}</td><td style="padding:4px 8px">${t.responsable||""}</td><td style="padding:4px 8px;color:#991b1b;font-style:italic">${(CAUSAS_NO_PUDO.find(c=>c.k===causaNoPudoDe(t))?.icon||"")} ${t.notaWorker||t.motivo||"Sin motivo"}</td></tr>`).join("")}</table>`;return base+hLluvia(st)+hHumedad(st);};
   // Semana día por día: hechas vs pendientes, no se pudo y lluvia
   const hDias=(tareas)=>{
     const filas=dias.map(d=>{
@@ -2785,7 +2809,7 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
     const cuerpo=hEnc("Reporte Operacional Detallado · Jefatura")+hKpi(statsTotal)+hDias(todasTareas)+
       h2("🏌️ Golf + ⚽ Fútbol")+hKpi(statsDeportes)+hTrab(statsDeportes)+hTipos(statsDeportes)+
       sep+h2("🌿 Áreas Generales")+hKpi(statsGeneral)+hTrab(statsGeneral)+hCats(statsGeneral,"Detalle por categoría y tipo de actividad")+
-      hNoPudo(statsTotal)+hDesafios(todasTareas)+hCierres(statsTotal)+hFito();
+      hNoPudo(statsTotal)+hEmergentes(todasTareas)+hDesafios(todasTareas)+hCierres(statsTotal)+hFito();
     const winP3=window.open("","_blank","width=960,height=750"); winP3.document.write(wrap(cuerpo,`DAV_Informe_Detallado_Jefatura_${periodoSlug}`)); winP3.document.close();
   };
 
@@ -3158,6 +3182,22 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
                   </div>))}
               </div>
             )}
+            {(statsTotal.reparRiego?.total||0)>0&&(()=>{ const r=statsTotal.reparRiego; const pr=Math.round(r.hechas/r.total*100); return (
+              <div style={{...S.card,marginBottom:8,padding:"10px 14px",border:"1px solid rgba(34,211,238,0.3)"}}>
+                <div style={{fontSize:12,fontWeight:600,color:"#22d3ee",marginBottom:4}}>🔧 Reparación de sistema de riego ({r.total})</div>
+                <div style={{fontSize:11,color:"#e5e7eb",marginBottom:4}}><b>{r.hechas}</b> realizadas · <b>{r.pend}</b> pendientes · <b>{r.noPudo}</b> no realizadas — cumplimiento <b>{pr}%</b></div>
+                <div style={{fontSize:10,color:"#5a9a7a",marginBottom:6}}>
+                  Por zona: {Object.entries(r.porZona).sort((a,b)=>b[1].total-a[1].total).map(([z,d])=>`${z}: ${d.hechas}/${d.total}`).join(" · ")||"—"}<br/>
+                  Por trabajador: {Object.entries(r.porTrab).sort((a,b)=>b[1].total-a[1].total).map(([z,d])=>`${z}: ${d.hechas}/${d.total}`).join(" · ")||"—"}
+                </div>
+                {r.list.map((t,i)=>(
+                  <div key={i} style={{fontSize:11,padding:"3px 0",borderBottom:"1px solid rgba(255,255,255,0.04)",display:"flex",gap:8,flexWrap:"wrap"}}>
+                    <span style={{color:"#9ca3af",minWidth:80}}>{t.fechaDia}</span>
+                    <span style={{color:"#ede9e0",flex:1}}>{t.tarea} <span style={{color:"#5a9a7a"}}>· {t.zona}{t.elemento?` · ${t.elemento}`:""}</span></span>
+                    <span style={{color:"#22d3ee"}}>{t.responsable||""}</span>
+                    <span style={{color:esHecha(t)?"#34d399":normalizarEstado(t.estado)==="no_pudo"?"#f87171":"#fbbf24"}}>{esHecha(t)?"Realizada":normalizarEstado(t.estado)==="no_pudo"?"No realizada":"Pendiente"}</span>
+                  </div>))}
+              </div>); })()}
             {(statsTotal.humedadList||[]).length>0&&(
               <div style={{...S.card,marginBottom:8,padding:"10px 14px",border:"1px solid rgba(52,211,153,0.25)"}}>
                 <div style={{fontSize:12,fontWeight:600,color:"#34d399",marginBottom:4}}>💧 Riego no necesario por suelo húmedo ({statsTotal.humedadList.length})</div>
@@ -3800,9 +3840,10 @@ function HistorialProg({ tareas, setTareas, personal=[], MACROZONAS_BASE, zonas=
       Riego:["riego","regar"], Fumigación:["fumig","hongos","plaga"],
       Limpieza:["limpie","limpieza","sopla","barrid"], Aireación:["airead"],
       Desmalezado:["desmaleza","maleza"], Medición:["medici","altura","humedad"],
-      Revisión:["revisi"], Orillado:["orill"],
+      Revisión:["revisi"], Orillado:["orill"], "Reparación riego":[],
     };
     const getTipo = (t) => {
+      if(esReparacionRiego(t)) return "Reparación riego";
       const tl=(t.tarea||"").toLowerCase();
       for(const [k,kws] of Object.entries(CATS_TIPO)){
         if(kws.some(kw=>tl.includes(kw))) return k;
@@ -5615,7 +5656,7 @@ function VistaWorker({ trabajador, fecha, tareas, S, onUpdateTarea, onAddTarea, 
   const toggleGrupo = (key) => setGruposAbiertos(p=>({...p,[key]:!p[key]}));
   const [showRegistroDiarioWorker, setShowRegistroDiarioWorker] = React.useState(true);
   const [showEmergente, setShowEmergente] = React.useState(false);
-  const [emergenteForm, setEmergenteForm] = React.useState({zona:"",tarea:"",obs:""}); // abierto por defecto
+  const [emergenteForm, setEmergenteForm] = React.useState({zona:"",tarea:"",obs:"",sel:""}); // abierto por defecto
   const [registroDiarioForm, setRegistroDiarioForm] = React.useState({tareas:{}, obsFito:"", obs:""});
   const ESTADOS_TAREA = ESTADOS_TAREA_GLOBAL;
 
@@ -6309,16 +6350,25 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                   <div>
                     <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Zona</label>
                     <select style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none"}}
-                      value={emergenteForm.zona} onChange={e=>setEmergenteForm(p=>({...p,zona:e.target.value,tarea:""}))}>
+                      value={emergenteForm.zona} onChange={e=>setEmergenteForm(p=>({...p,zona:e.target.value}))}>
                       <option value="">Seleccionar zona...</option>
                       {[...new Set([...(Array.isArray(tareas)?tareas:Object.values(tareas||{}).flat()).map(t=>t.zona).filter(z=>z&&z!=="Otra"&&z!=="Sin zona"),...(MACROZONAS_BASE||[]).map(z=>z.nombre)])].sort(cmpEs).map(z=><option key={z} value={z}>{z}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Descripción</label>
-                    <input style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none",boxSizing:"border-box"}}
+                    <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Tarea realizada</label>
+                    <select style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none",marginBottom:6}}
+                      value={emergenteForm.sel||""} onChange={e=>{ const v=e.target.value; setEmergenteForm(p=>({...p,sel:v,tarea:v==="__otra__"?"":v})); }}>
+                      <option value="">Seleccionar tarea...</option>
+                      {[...new Set(CATALOGO_TAREAS.map(c=>c.cat))].sort(cmpEs).map(cat=>(
+                        <optgroup key={cat} label={cat}>
+                          {CATALOGO_TAREAS.filter(c=>c.cat===cat).map(c=>c.tarea).filter((x,i,a)=>a.indexOf(x)===i).sort(cmpEs).map(tn=><option key={tn} value={tn}>{tn}</option>)}
+                        </optgroup>))}
+                      <option value="__otra__">Otra (escribir)…</option>
+                    </select>
+                    {emergenteForm.sel==="__otra__"&&<input style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none",boxSizing:"border-box"}}
                       placeholder="¿Qué tarea surgió?"
-                      value={emergenteForm.tarea} onChange={e=>setEmergenteForm(p=>({...p,tarea:e.target.value}))}/>
+                      value={emergenteForm.tarea} onChange={e=>setEmergenteForm(p=>({...p,tarea:e.target.value}))}/>}
                   </div>
                   <div>
                     <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Observaciones (opcional)</label>
@@ -6329,9 +6379,10 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                   <div style={{display:"flex",gap:8}}>
                     <button onClick={()=>{
                       if(!emergenteForm.zona){ alert("Elige la zona donde se hizo la tarea."); return; }
-                      if(!emergenteForm.tarea.trim()) return;
+                      if(!emergenteForm.sel){ alert("Elige la tarea realizada (o «Otra» para escribirla)."); return; }
+                      if(!emergenteForm.tarea.trim()){ alert("Escribe qué tarea fue."); return; }
                       onAddTarea({id:Date.now(),fecha:fechaVer,tarea:emergenteForm.tarea,responsable:trabajador.nombre,zona:emergenteForm.zona,estado:"hecha",notas:emergenteForm.obs||"Tarea emergente del turno",auto:false,emergente:true});
-                      setEmergenteForm({zona:"",tarea:"",obs:""});
+                      setEmergenteForm({zona:"",tarea:"",obs:"",sel:""});
                       setShowEmergente(false);
                     }} style={{cursor:"pointer",border:"none",borderRadius:10,padding:"8px 18px",background:"#3d7a52",color:"#fff",fontSize:13,fontFamily:"'Georgia',serif",fontWeight:600}}>
                       ✓ Guardar
@@ -29481,7 +29532,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-07.2";
+const BUILD_STAMP = "2026-12-07.5";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
