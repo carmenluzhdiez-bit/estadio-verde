@@ -2594,13 +2594,24 @@ function ReporteSemanal({ S, tareasProg, semanaBase, setSemanaBase, MACROZONAS_B
       porTipo[tipo].total++; if(esHecha(t)) porTipo[tipo].hechas++;
     });
     Object.keys(lluviaPorTrab).forEach(r=>{ if(!porTrab[r]) porTrab[r]={total:0,hechas:0,noPudo:0,pend:0}; porTrab[r].lluvia=lluviaPorTrab[r]; });
-    const rrList = tareas.filter(esReparacionRiego);
+    // Una misma reparación hecha por varias personas el mismo día = 1 reparación con varios responsables
+    const rrRaw = tareas.filter(esReparacionRiego);
+    const nk = x=>(x||"").toString().trim().toLowerCase();
+    const rrGrupos = {};
+    rrRaw.forEach(t=>{ const k=[t.fechaDia,nk(t.zona),nk(t.elemento),nk(t.tarea)].join("|"); (rrGrupos[k] ||= []).push(t); });
+    const rrList = Object.values(rrGrupos).map(g=>{
+      const hecha = g.some(esHecha);
+      const e = hecha ? "hecha" : g.every(t=>normalizarEstado(t.estado)==="no_pudo") ? "no_pudo" : "pendiente";
+      const resp = [...new Set(g.map(t=>t.responsable||"Sin asignar"))].sort(cmpEs);
+      return {...g[0], estado:e, responsable:resp.join(" y "), _miembros:g};
+    }).sort((x,y)=>(x.fechaDia||"").localeCompare(y.fechaDia||""));
     const reparRiego = { list:rrList, total:rrList.length, hechas:rrList.filter(esHecha).length,
       noPudo:rrList.filter(t=>normalizarEstado(t.estado)==="no_pudo").length,
       pend:rrList.filter(t=>["pendiente","por_designar","en_curso"].includes(normalizarEstado(t.estado))).length, porZona:{}, porTrab:{} };
-    rrList.forEach(t=>{ const z=t.zona||"Sin zona", r=t.responsable||"Sin asignar";
+    rrList.forEach(t=>{ const z=t.zona||"Sin zona";
       (reparRiego.porZona[z] ||= {total:0,hechas:0}).total++; if(esHecha(t)) reparRiego.porZona[z].hechas++;
-      if(!esJefaNombre(r,personal)){ (reparRiego.porTrab[r] ||= {total:0,hechas:0}).total++; if(esHecha(t)) reparRiego.porTrab[r].hechas++; } });
+      t._miembros.forEach(m=>{ const r=m.responsable||"Sin asignar"; if(esJefaNombre(r,personal)) return;
+        (reparRiego.porTrab[r] ||= {total:0,hechas:0}).total++; if(esHecha(m)) reparRiego.porTrab[r].hechas++; }); });
     return {total,hechas,noPudo,pend,pct,totTiempo,hechasTiempo,pctTiempo,porTrab,porZona,porCategoria,porTipo,reparRiego,
       lluviaList, humedadList, humedad:humedadList.length, movidasList, lluvia:lluviaList.length, movidas:movidasList.length,
       noPudoList:tareas.filter(t=>normalizarEstado(t.estado)==="no_pudo"),
@@ -29532,7 +29543,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-07.5";
+const BUILD_STAMP = "2026-12-07.6";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
