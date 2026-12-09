@@ -15636,7 +15636,8 @@ function ProyeccionSemanal({ ZONAS, medOrdenadas, tareasProg, calcTasa, analisis
 
   const ultimaFechaSemanaGreens = diasProx[diasProx.length-1].fecha;
   const zonasDatos = datosCrudos.map(d=>{
-    const usoPromedioOtros = !d.esFresco && promedioFresco!==null && !d.tg;
+    // Vivero se mide siempre: usa SIEMPRE su propia tasa (la de sus mediciones), nunca el promedio de los otros greens.
+    const usoPromedioOtros = !d.esFresco && promedioFresco!==null && !d.tg && !String(d.z.id).includes("vivero");
     const tasaFinal = (usoPromedioOtros && !d.tg) ? promedioFresco : d.tasaProyeccion;
     const otrosFr = frescos.filter(x=>x!==d);
     const promOtros = otrosFr.length?otrosFr.reduce((t,x)=>t+x.tasaProyeccion,0)/otrosFr.length:null;
@@ -29599,7 +29600,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-09.1";
+const BUILD_STAMP = "2026-12-09.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
