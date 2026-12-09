@@ -20892,7 +20892,62 @@ function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, set
               {(esJefa||rolLogueado==="supervisor")&&<button onClick={async()=>{ const ok=await aplicarModoLluviaGolf({fecha:fechaProponerGolf,tareas:tareasProg,setTareas:setTareasProg,configSemanal,setConfigSemanal}); if(ok) setPreviewGolfProp(null); }} title={"Posponer por lluvia las tareas de Golf del "+fechaProponerGolf} style={{...S.btn,fontSize:12,background:"rgba(96,165,250,0.12)",color:"#93c5fd",border:"1px solid rgba(96,165,250,0.3)"}}>🌧️ Modo lluvia</button>}
             </div>
           </div>
-          <div style={{fontSize:12,color:"#5a9a7a",marginBottom:18}}>Responsables fijos de la semana y altura de corte objetivo por superficie.</div>
+          <div style={{fontSize:12,color:"#5a9a7a",marginBottom:10}}>Responsables fijos de la semana y altura de corte objetivo por superficie.</div>
+          {(esJefa||rolLogueado==="supervisor")&&(
+            <div style={{marginBottom:18}}>
+              {showTareaForm!=="agregar_golf"?(
+                <button style={{...S.btn,background:"rgba(59,130,246,0.12)",color:"#93c5fd",border:"1px dashed rgba(59,130,246,0.4)"}}
+                  onClick={()=>{setTareaForm({...emptyTarea,fecha:fechaProponerGolf||hoy,responsable:""});resetModoVariosJardinerosGolf();setShowTareaForm("agregar_golf");}}>
+                  ➕ Agregar tarea al día (Golf)
+                </button>
+              ):(()=>{
+                const todasTareasGolf=[...new Set([...TAREAS_INFRAESTRUCTURA_GOLF,...TAREAS_FAIRWAYS,...TAREAS_LOMAS,...TAREAS_MACIZOS,...TAREAS_EDIFICIO,...TAREAS_BUNKERS,...TAREAS_TEES,...TAREAS_GREENS_PERIODICAS,...TAREAS_GREENS_DIARIAS,...TAREAS_ARBOLES_GENERALES,...TAREAS_HOJA_CADUCA,...TAREAS_HOJA_PERSISTENTE,"Reparar sistema de riego"])].filter(Boolean).sort(cmpEs);
+                const elemsGolfAg=[...new Set((getAllElems?getAllElems(GOLF_ZONA_ID):[]).map(e=>e.nombre).filter(Boolean))].sort(cmpEs);
+                return (
+                <div style={{...S.card,padding:16,border:"1px solid rgba(59,130,246,0.3)"}} className="ein">
+                  <div style={{fontFamily:"'Playfair Display',serif",fontSize:14,color:"#93c5fd",marginBottom:12}}>➕ Agregar tarea al día — Golf</div>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
+                    <div><label style={labelSt}>Fecha</label><input type="date" style={S.input} value={tareaForm.fecha} onChange={e=>setTareaForm(p=>({...p,fecha:e.target.value}))}/></div>
+                    <div><label style={labelSt}>Elemento (hoyo, tee, green, zona…)</label>
+                      <select style={S.input} value={tareaForm.descripcion||""} onChange={e=>setTareaForm(p=>({...p,descripcion:e.target.value}))}>
+                        <option value="">— Golf en general —</option>
+                        {elemsGolfAg.map(n=><option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </div>
+                    <div style={{gridColumn:"1/-1"}}><label style={labelSt}>Tarea</label>
+                      <select style={S.input} value={tareaForm.tipo} onChange={e=>setTareaForm(p=>({...p,tipo:e.target.value}))}>
+                        <option value="">Seleccionar...</option>
+                        {todasTareasGolf.map(t=><option key={t} value={t}>{t}</option>)}
+                        <option value="Otra">Otra...</option>
+                      </select>
+                      {tareaForm.tipo==="Otra"&&<input style={{...S.input,marginTop:6}} value={tareaForm.tipoCustom||""} autoFocus onChange={e=>setTareaForm(p=>({...p,tipoCustom:e.target.value}))} placeholder="Escribe el nombre de la tarea..."/>}
+                    </div>
+                    <div style={{gridColumn:"1/-1"}}><SelectorResponsableGolf/></div>
+                    <div style={{gridColumn:"1/-1"}}><label style={labelSt}>Descripción / observación (opcional)</label><input style={S.input} value={tareaForm.obs||""} onChange={e=>setTareaForm(p=>({...p,obs:e.target.value}))} placeholder="Ej: rotura en matriz lado oriente"/></div>
+                  </div>
+                  <div style={{display:"flex",gap:8}}>
+                    <button className="btn-p" style={S.btn} onClick={()=>{
+                      if(!tareaForm.tipo){ alert("Elige la tarea."); return; }
+                      const nombreAg = tareaForm.tipo==="Otra" ? (tareaForm.tipoCustom||"").trim() : tareaForm.tipo;
+                      if(!nombreAg){ alert("Escribe el nombre de la tarea."); return; }
+                      const respsAg = responsablesParaGuardarGolf();
+                      if(modoVariosJardinerosGolf&&respsAg.length===0){ alert("Elige al menos un jardinero."); return; }
+                      const loteAg = "lote_"+Date.now()+"_"+Math.random().toString(36).slice(2);
+                      const nuevasAg = respsAg.map(resp=>({
+                        id:Date.now()+Math.random(),fecha:tareaForm.fecha,zona:"Golf",elemento:tareaForm.descripcion||"Golf",
+                        tarea:nombreAg,responsable:resp,estado:resp?"pendiente":"por_designar",
+                        notas:tareaForm.obs||"",auto:false,loteTodosId:loteAg,
+                      }));
+                      setTareasProg(p=>({...p,[tareaForm.fecha]:[...(Array.isArray(p[tareaForm.fecha])?p[tareaForm.fecha]:Object.values(p[tareaForm.fecha]||{})),...nuevasAg]}));
+                      setShowTareaForm(null);setTareaForm(emptyTarea);resetModoVariosJardinerosGolf();
+                      alert(`✅ Tarea «${nombreAg}»${tareaForm.descripcion?` (${tareaForm.descripcion})`:""} agregada para el ${tareaForm.fecha}.`);
+                    }}>✓ Agregar al programa</button>
+                    <button className="btn-g" style={S.btn} onClick={()=>{setShowTareaForm(null);setTareaForm(emptyTarea);resetModoVariosJardinerosGolf();}}>Cancelar</button>
+                  </div>
+                </div>);
+              })()}
+            </div>
+          )}
 
           {previewGolfProp&&(()=>{
             const previewFiltrado = previewGolfProp.filter(p=>
@@ -29544,7 +29599,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-07.7";
+const BUILD_STAMP = "2026-12-09.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
