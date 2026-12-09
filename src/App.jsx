@@ -5314,7 +5314,7 @@ function NotaDiaTrabajador({ trabajador, fecha, puedeEscribir=false }){
   );
 }
 
-function VistaWorker({ trabajador, fecha, tareas, S, onUpdateTarea, onAddTarea, onSetFrecs, getFrecs, MACROZONAS_BASE, onAccesoRapido, onCambiarMetodo, cierresTurno={}, onCerrarTurno, onReabrirTurno, crearNotificacion, esJefaApp=false, onGuardarRutinas, onGuardarAlertaFito, onCrearAlertaCompleta=()=>{}, hojasSeguridad=[], personal=[], bodegasData={}, setBodegasData=()=>{}, ejecutarDescuentoStock=()=>{} }) {
+function VistaWorker({ trabajador, fecha, tareas, S, onUpdateTarea, onAddTarea, getElementosZona=()=>[], onSetFrecs, getFrecs, MACROZONAS_BASE, onAccesoRapido, onCambiarMetodo, cierresTurno={}, onCerrarTurno, onReabrirTurno, crearNotificacion, esJefaApp=false, onGuardarRutinas, onGuardarAlertaFito, onCrearAlertaCompleta=()=>{}, hojasSeguridad=[], personal=[], bodegasData={}, setBodegasData=()=>{}, ejecutarDescuentoStock=()=>{} }) {
   const [showProtocolosWorker, setShowProtocolosWorker] = React.useState(false);
   const hoy = fechaLocal();
   const [fechaVer, setFechaVer] = React.useState(fecha || hoy);
@@ -6362,11 +6362,20 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                   <div>
                     <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Zona</label>
                     <select style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none"}}
-                      value={emergenteForm.zona} onChange={e=>setEmergenteForm(p=>({...p,zona:e.target.value}))}>
+                      value={emergenteForm.zona} onChange={e=>setEmergenteForm(p=>({...p,zona:e.target.value,elemento:""}))}>
                       <option value="">Seleccionar zona...</option>
                       {[...new Set([...(Array.isArray(tareas)?tareas:Object.values(tareas||{}).flat()).map(t=>t.zona).filter(z=>z&&z!=="Otra"&&z!=="Sin zona"),...(MACROZONAS_BASE||[]).map(z=>z.nombre)])].sort(cmpEs).map(z=><option key={z} value={z}>{z}</option>)}
                     </select>
                   </div>
+                  {emergenteForm.zona&&(()=>{ const elsZ=getElementosZona(emergenteForm.zona)||[]; if(!elsZ.length) return null; return (
+                  <div>
+                    <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Elemento (para actualizar su frecuencia)</label>
+                    <select style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none"}}
+                      value={emergenteForm.elemento||""} onChange={e=>setEmergenteForm(p=>({...p,elemento:e.target.value}))}>
+                      <option value="">— Sin elemento específico —</option>
+                      {elsZ.map(n=><option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </div>); })()}
                   <div>
                     <label style={{fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"}}>Tarea realizada</label>
                     <select style={{width:"100%",background:"rgba(255,255,255,0.07)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:8,color:"#ede9e0",padding:"8px 12px",fontFamily:"'Georgia',serif",fontSize:13,outline:"none",marginBottom:6}}
@@ -6393,8 +6402,8 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                       if(!emergenteForm.zona){ alert("Elige la zona donde se hizo la tarea."); return; }
                       if(!emergenteForm.sel){ alert("Elige la tarea realizada (o «Otra» para escribirla)."); return; }
                       if(!emergenteForm.tarea.trim()){ alert("Escribe qué tarea fue."); return; }
-                      onAddTarea({id:Date.now(),fecha:fechaVer,tarea:emergenteForm.tarea,responsable:trabajador.nombre,zona:emergenteForm.zona,estado:"hecha",notas:emergenteForm.obs||"Tarea emergente del turno",auto:false,emergente:true});
-                      setEmergenteForm({zona:"",tarea:"",obs:"",sel:""});
+                      onAddTarea({id:Date.now(),fecha:fechaVer,tarea:emergenteForm.tarea,responsable:trabajador.nombre,zona:emergenteForm.zona,...(emergenteForm.elemento?{elemento:emergenteForm.elemento}:{}),estado:"hecha",notas:emergenteForm.obs||"Tarea emergente del turno",auto:false,emergente:true});
+                      setEmergenteForm({zona:"",tarea:"",obs:"",sel:"",elemento:""});
                       setShowEmergente(false);
                     }} style={{cursor:"pointer",border:"none",borderRadius:10,padding:"8px 18px",background:"#3d7a52",color:"#fff",fontSize:13,fontFamily:"'Georgia',serif",fontWeight:600}}>
                       ✓ Guardar
@@ -29624,7 +29633,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-09.3";
+const BUILD_STAMP = "2026-12-09.4";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30523,6 +30532,30 @@ export default function App() {
       });
     const custom = (zdat.elementosCustom||[]).map(e=>({...e,isCustom:true,edData:{estado:e.estado||"bueno",notas:e.notas||"",condicion:e.condicion}}));
     return [...base,...custom].sort((a,b)=>a.nombre.localeCompare(b.nombre,"es",{sensitivity:"base"}));
+  };
+
+  // Tarea emergente con elemento: si ese elemento tiene una frecuencia con la misma tarea, se vincula y se actualiza
+  // «última vez» / próxima fecha igual que una tarea programada.
+  const vincularEmergenteFrec = (t) => {
+    try{
+      if(!t||!t.emergente||!t.elemento) return t;
+      const z = zonasConCust.find(x=>x.nombre===t.zona) || MACROZONAS_BASE.find(x=>x.nombre===t.zona);
+      if(!z) return t;
+      const el = getAllElems(z.id).find(e=>e.nombre===t.elemento);
+      if(!el) return t;
+      const stop=new Set(["de","del","la","el","los","las","y","en","a"]);
+      const tok=v=>(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w&&!stop.has(w)).join(" ");
+      const tt=tok(t.tarea);
+      const fr = getElemFrecs(z.id, el.id, el.tipo, el.isCustom).find(f=>tok(f.tarea)===tt);
+      if(!fr) return t;
+      const base={...t,origenZid:String(z.id),origenEid:el.id,origenFrecId:fr.id,origenEsCustom:!!el.isCustom,estado:"pendiente"};
+      const patch=aplicarCambioFrecuencia(base,{estado:"hecha"},getElemFrecs,setElemFrecs);
+      return {...base,...patch};
+    }catch(err){ return t; }
+  };
+  const getElementosZonaApp = (nombreZona) => {
+    const z = zonasConCust.find(x=>x.nombre===nombreZona) || MACROZONAS_BASE.find(x=>x.nombre===nombreZona);
+    return z ? getAllElems(z.id).map(e=>e.nombre) : [];
   };
 
   // Estado automático de la zona = peor estado entre sus elementos reales (igual para todas las zonas, incl. Golf).
@@ -31576,7 +31609,9 @@ export default function App() {
                     return {...prev,[fecha]:actualizadasConLote};
                   });
                 }}
-                onAddTarea={(t)=>{
+                getElementosZona={getElementosZonaApp}
+                onAddTarea={(t0)=>{
+                  const t=vincularEmergenteFrec(t0);
                   setTareasProg(prev=>{
                     const normArr=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
                     // Auto-asignar Bhalú si zona Golf y sin responsable — excepto tareas
@@ -32928,7 +32963,9 @@ export default function App() {
                     setVista("golf");
                   }}
                   onSetFrecs={setElemFrecs}
-                  onAddTarea={(nuevaTarea)=>{
+                  getElementosZona={getElementosZonaApp}
+                  onAddTarea={(nuevaTarea0)=>{
+                    const nuevaTarea=vincularEmergenteFrec(nuevaTarea0);
                     const hoyKey=nuevaTarea.fecha||fechaLocal(); // siempre hora local Chile
                     setTareasProg(prev=>{
                       const normArr=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
