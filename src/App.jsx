@@ -20601,6 +20601,28 @@ function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, set
           Object.keys(tareasProg).forEach(diaKeyG=>{
             nAGolfProp(tareasProg[diaKeyG]).forEach(t=>{ if(t && normalizarEstado(t.estado)==="hecha" && !t.trasladadaA){ const k=claveTareaGolf(t); if(!ultimaHechaGolf[k] || diaKeyG>ultimaHechaGolf[k]) ultimaHechaGolf[k]=diaKeyG; } });
           });
+          // Respaldo: si una tarea de Golf se hizo (hecha) pero la frecuencia no registró la fecha (p. ej. «Registro de humedad
+          // greens», o el texto difiere: «Revisión de humedad greens» vs «Revisión humedad greens»), igual cuenta como realizada.
+          const sinAcentoG=v=>(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+          const STOPG=new Set(["de","del","la","el","los","las","y","en","a"]);
+          const tokG=v=>sinAcentoG(v).replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w&&!STOPG.has(w));
+          const hechasGolfLista=[];
+          Object.keys(tareasProg).forEach(dK=>{ nAGolfProp(tareasProg[dK]).forEach(t=>{
+            if(t&&normalizarEstado(t.estado)==="hecha"&&!t.trasladadaA&&((t.zona||"")==="Golf"||(t.zona||"").includes("Golf"))) hechasGolfLista.push({dia:dK,t,tok:tokG(t.tarea).join(" "),elem:sinAcentoG(t.elemento)});
+          }); });
+          const ultimaHechaFrecGolf=(e,f)=>{
+            const ft=tokG(f.tarea).join(" "); if(!ft) return "";
+            const esHum=ft.includes("humedad");
+            let max="";
+            hechasGolfLista.forEach(({dia,t,tok,elem})=>{
+              if(dia>fechaProponerGolf||dia<=max) return;
+              const porOrigen=t.origenEid&&t.origenFrecId&&String(t.origenEid)===String(e.id)&&String(t.origenFrecId)===String(f.id);
+              const mismoNombre=tok===ft && (!elem||elem.startsWith(sinAcentoG(e.nombre))||sinAcentoG(e.nombre).startsWith(elem));
+              const registroHumedad=esHum&&tok.includes("humedad")&&tok.includes("green")&&/green|vivero/.test(sinAcentoG(e.nombre));
+              if(porOrigen||mismoNombre||registroHumedad) max=dia;
+            });
+            return max;
+          };
           const pendSignaturesGolf=new Map();
           const pendTextSetGolf=new Map();
           const pendZonaTareaSetGolf=new Map();
@@ -20683,7 +20705,9 @@ function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, set
               const yaExisteEsteMismoGolf = yaExisteTarea(e.nombre,f.tarea);
               // Si la de hoy sigue en curso (turno abierto), se proyecta como si se terminara hoy.
               const enCursoHoyGolf = abiertoHoySigGolf.has(`${e.id}_${f.id}`) || abiertoHoyTextGolf.has(nombreZona+"_"+e.nombre+"_"+f.tarea);
-              const prox=enCursoHoyGolf ? calcProximaFrecGlobal({...f,ultimaVez:hoy,proximaFechaManual:""},fechaProponerGolf) : calcProximaFrecGlobal(f,fechaProponerGolf);
+              const uvRespGolf=ultimaHechaFrecGolf(e,f);
+              const fEfGolf=(uvRespGolf&&(!f.ultimaVez||uvRespGolf>f.ultimaVez))?{...f,ultimaVez:uvRespGolf,proximaFechaManual:(f.proximaFechaManual&&f.proximaFechaManual<=uvRespGolf)?"":f.proximaFechaManual}:f;
+              const prox=enCursoHoyGolf ? calcProximaFrecGlobal({...f,ultimaVez:hoy,proximaFechaManual:""},fechaProponerGolf) : calcProximaFrecGlobal(fEfGolf,fechaProponerGolf);
               if(!prox||prox.diff>0)return;
               const pendienteAntesGolf = pendSignaturesGolf.get(`${e.id}_${f.id}_${prox.fecha}`) || pendTextSetGolf.get(nombreZona+"_"+e.nombre+"_"+f.tarea);
               const esVencida=prox.diff<0;const diasVencida=Math.abs(prox.diff);
@@ -29600,7 +29624,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-09.2";
+const BUILD_STAMP = "2026-12-09.3";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
