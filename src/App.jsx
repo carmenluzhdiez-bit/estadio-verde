@@ -5979,6 +5979,7 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                             </span>
                           </div>
                         )}
+                        {t.notaJefa&&<div style={{fontSize:12,color:"#fbbf24",marginTop:6,marginLeft:17,fontWeight:600,background:"rgba(251,191,36,0.08)",border:"1px solid rgba(251,191,36,0.3)",borderRadius:6,padding:"3px 8px"}}>📋 Nota de la Jefa: {t.notaJefa}</div>}
                         {t.notas&&<div style={{fontSize:11,color:"#5a9a7a",marginTop:6,marginLeft:17,fontStyle:"italic"}}>💡 {t.notas}</div>}
                         {t.indicacion&&<div style={{fontSize:11,color:"#f59e0b",marginTop:2,marginLeft:17}}>📋 {t.indicacion}</div>}
                         {(t.alturaCorteObj||t.alturaCorte)&&<div style={{fontSize:11,color:"#fbbf24",marginTop:2,marginLeft:17,fontWeight:600}}>✂️ Altura de corte indicada: {t.alturaCorteObj||t.alturaCorte}mm</div>}
@@ -6296,6 +6297,7 @@ const normalizar = (s) => (s||"").toLowerCase().normalize("NFD").replace(/[\u030
                                   {!t.notaWorker&&<div style={{fontSize:10,color:"#ef4444",marginTop:2}}>⚠️ Motivo obligatorio</div>}
                                 </div>
                               )}
+                              {t.notaJefa&&<div style={{fontSize:12,color:"#fbbf24",marginTop:4,fontWeight:600,background:"rgba(251,191,36,0.08)",border:"1px solid rgba(251,191,36,0.3)",borderRadius:6,padding:"3px 8px"}}>📋 Nota de la Jefa: {t.notaJefa}</div>}
                               {t.notaWorker&&t.estado!=="no_pudo"&&<div style={{fontSize:11,color:"#f59e0b",marginTop:3,fontStyle:"italic"}}>💬 {t.notaWorker}</div>}
                               {t.esAplicacion&&t.estado==="hecha"&&(
                                 <div style={{marginTop:6,fontSize:11,color:"#86efac",background:"rgba(52,211,153,0.06)",border:"1px solid rgba(52,211,153,0.2)",borderRadius:6,padding:"6px 10px"}}>
@@ -6589,6 +6591,7 @@ function ZonaRow({ zona, tz, zonasColapsadas, toggleZonaColapso, MACROZONAS_BASE
                         {t.alturaCorte&&<div style={{fontSize:11,color:"#fbbf24",fontWeight:600,marginTop:3}}>✂️ Cortar a: {t.alturaCorte} {t.unidadAlturaCorte==="cm"?"cm":t.unidadAlturaCorte==="pulgadas"?"pulgadas":"mm"}</div>}
                         {flagRevisarRiego(t)&&!["hecha","completada","no_pudo"].includes(t.estado)&&<span style={{display:"inline-block",marginTop:3,fontSize:10,fontWeight:700,color:"#fbbf24",background:"rgba(245,158,11,0.15)",border:"1px solid rgba(245,158,11,0.4)",borderRadius:8,padding:"1px 8px"}}>🌧️ Revisar riego (lluvia)</span>}
                         {notasSinRevisarRiego(t) && <div style={{fontSize:11,color:"#5a8a6a",marginTop:3,fontStyle:"italic"}}>{notasSinRevisarRiego(t)}</div>}
+                        {t.notaJefa&&<div style={{fontSize:12,color:"#fbbf24",marginTop:4,fontWeight:600,background:"rgba(251,191,36,0.08)",border:"1px solid rgba(251,191,36,0.3)",borderRadius:6,padding:"3px 8px"}}>📋 Nota de la Jefa: {t.notaJefa}</div>}
                         {t.notaWorker && <div style={{fontSize:11,color:t.estado==="no_pudo"?"#fca5a5":"#7aaa80",marginTop:2}}>💬 {t.notaWorker}</div>}
                       </div>
                       <div style={{display:"flex",gap:6,alignItems:"center",flexShrink:0,flexWrap:"wrap"}}>
@@ -29636,7 +29639,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-10.1";
+const BUILD_STAMP = "2026-12-10.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
