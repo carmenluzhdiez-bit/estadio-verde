@@ -5317,7 +5317,10 @@ function NotaDiaTrabajador({ trabajador, fecha, puedeEscribir=false }){
 function VistaWorker({ trabajador, fecha, tareas, S, onUpdateTarea, onAddTarea, getElementosZona=()=>[], onSetFrecs, getFrecs, MACROZONAS_BASE, onAccesoRapido, onCambiarMetodo, cierresTurno={}, onCerrarTurno, onReabrirTurno, crearNotificacion, esJefaApp=false, onGuardarRutinas, onGuardarAlertaFito, onCrearAlertaCompleta=()=>{}, hojasSeguridad=[], personal=[], bodegasData={}, setBodegasData=()=>{}, ejecutarDescuentoStock=()=>{} }) {
   const [showProtocolosWorker, setShowProtocolosWorker] = React.useState(false);
   const hoy = fechaLocal();
-  const [fechaVer, setFechaVer] = React.useState(fecha || hoy);
+  // Fecha válida siempre: si el selector de fecha queda vacío o inválido (p. ej. al borrar la fecha), se usa hoy
+  // en vez de romper la pantalla («RangeError: Invalid time value»).
+  const [fechaVerRaw, setFechaVer] = React.useState(fecha || hoy);
+  const fechaVer = /^\d{4}-\d{2}-\d{2}$/.test(fechaVerRaw||"") && !isNaN(new Date(fechaVerRaw+"T12:00:00")) ? fechaVerRaw : hoy;
   // Cierre de turno
   const turnoCerradoKey = `${fechaVer}_${(trabajador?.nombre||"").split(" ")[0].toLowerCase()}`;
   const turnoCerrado = (cierresTurno||{})[turnoCerradoKey] || null;
@@ -29633,7 +29636,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-09.4";
+const BUILD_STAMP = "2026-12-10.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
