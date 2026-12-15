@@ -2808,12 +2808,18 @@ h2{break-after:avoid;font-size:17px!important;background:#1a5c35;color:#fff!impo
 
   const imprimirGeneral = () => {
     const cuerpo=hEnc("Reporte Gerencia General / Operaciones")+
+      h2("🏢 Áreas Generales / Operaciones")+
       hKpi(statsGeneral)+hDias(tareasGeneral)+
       hTipos(statsGeneral)+
       hCats(statsGeneral,"Detalle por área y tipo de actividad")+
       hNoPudo(statsGeneral)+
       hCierres(statsGeneral,"Cierres y restricciones sectoriales")+
-      hFito();
+      hFito()+
+      sep+h2("🏌️⚽ Golf + Fútbol (Gerencia Deportes) — resumen")+
+      `<div style="font-size:10.5px;color:#555;margin-bottom:6px">Estas tareas no están incluidas en los totales de Áreas Generales; el detalle está en el Reporte Gerencia Deportes.</div>`+
+      hKpi(statsDeportes)+
+      h2("📊 Total Áreas Verdes (Áreas Generales + Golf + Fútbol)")+
+      hKpi(statsTotal);
     const winP2=window.open("","_blank","width=960,height=750"); winP2.document.write(wrap(cuerpo,`DAV_Informe_Gerencia_General_Operaciones_${periodoSlug}`)); winP2.document.close();
   };
 
@@ -29639,7 +29645,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-10.2";
+const BUILD_STAMP = "2026-12-15.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
