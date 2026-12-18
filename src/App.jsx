@@ -24473,6 +24473,87 @@ function ExportarListaPersonal({ S, personal, puede }) {
   );
 }
 
+// ── Informe de vacaciones para RRHH: Área y nombre, fecha de inicio y término, comentarios (días progresivos u otra observación).
+// Usa los eventos «Vacaciones» de cada ficha. Las solicitudes además deben ingresarse en Talana. ──
+function InformeVacacionesRRHH({ S, personal, onVolver }) {
+  const hoyV = fechaLocal();
+  const sumV = (f,n)=>new Date(new Date(f+"T12:00:00").getTime()+n*86400000).toISOString().slice(0,10);
+  const [desde,setDesde]=React.useState(hoyV);
+  const [hasta,setHasta]=React.useState(sumV(hoyV,60));
+  const [incPend,setIncPend]=React.useState(true);
+  const [coment,setComent]=React.useState({}); // eventoId -> comentario editado
+  const [excl,setExcl]=React.useState({});
+  const fmt=d=>d?String(d).split("-").reverse().join("-"):"";
+  const arr=Array.isArray(personal)?personal:Object.values(personal||{});
+  const filas=[];
+  arr.filter(noRetirado).forEach(t=>{
+    (t.eventos||[]).forEach(e=>{
+      if(e.tipo!=="vacaciones"||!e.fecha) return;
+      const est=e.estado||"pendiente";
+      if(!(est==="aprobado"||(incPend&&est==="pendiente"))) return;
+      const fin=e.fechaFin||e.fecha;
+      if(fin<desde||e.fecha>hasta) return;
+      const dias=Math.round((new Date(fin+"T12:00:00")-new Date(e.fecha+"T12:00:00"))/86400000)+1;
+      filas.push({key:t.id+"_"+(e.id||e.fecha),nombre:t.nombre||"",cargo:t.cargo||"",inicio:e.fecha,fin,dias,estado:est,base:e.descripcion||""});
+    });
+  });
+  filas.sort((a,b)=>a.inicio.localeCompare(b.inicio)||a.nombre.localeCompare(b.nombre,"es"));
+  const sel=filas.filter(f=>!excl[f.key]);
+  const esc=x=>String(x||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const generar=()=>{
+    if(!sel.length){ alert("No hay vacaciones seleccionadas en el período."); return; }
+    const emision=new Date().toLocaleDateString("es-CL");
+    const html=`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>DAV_Informe_Vacaciones_RRHH_${fmt(desde)}_al_${fmt(hasta)}</title>
+<style>body{font-family:Arial,sans-serif;margin:0;color:#1a1a1a;font-size:12px}.pg{padding:28px;max-width:900px;margin:0 auto}
+.hdr{display:flex;align-items:center;gap:16px;border-bottom:4px solid #1a5c35;padding-bottom:12px;margin-bottom:16px}
+.hdr img{height:64px}.hdr .i{font-size:10px;letter-spacing:1px;color:#4b5563;text-transform:uppercase}.hdr h1{margin:2px 0;font-size:20px;color:#1a5c35}
+table{width:100%;border-collapse:collapse;margin:10px 0}th{background:#1a5c35;color:#fff;padding:7px 8px;font-size:11px;text-align:left}
+td{padding:6px 8px;border-bottom:1px solid #d7e6dc;vertical-align:top}tr:nth-child(even) td{background:#f6fbf8}
+.aviso{margin-top:16px;padding:10px 12px;border:2px solid #b45309;border-radius:6px;background:#fffbeb;font-weight:700;color:#92400e}
+.firma{margin-top:48px;width:260px;border-top:1px solid #333;padding-top:6px;font-size:11px;text-align:center}
+@media print{.np{display:none}}</style></head><body><div class="pg">
+<div class="hdr"><img src="${LOGO_AREAS_VERDES_B64}"/><div><div class="i">Estadio Español de Las Condes · Departamento de Áreas Verdes</div><h1>Informe de vacaciones para RRHH</h1><div style="font-size:11px;color:#4b5563">Período: ${fmt(desde)} al ${fmt(hasta)} · Emitido el ${emision}</div></div></div>
+<table><tr><th>Área</th><th>Nombre del trabajador</th><th>Inicio</th><th>Término</th><th style="text-align:center">Días</th><th>Comentarios (días progresivos u otra observación)</th></tr>
+${sel.map(f=>`<tr><td>Áreas Verdes</td><td><b>${esc(f.nombre)}</b>${f.cargo?`<div style="font-size:10px;color:#6b7280">${esc(f.cargo)}</div>`:""}</td><td style="white-space:nowrap">${fmt(f.inicio)}</td><td style="white-space:nowrap">${fmt(f.fin)}</td><td style="text-align:center">${f.dias}</td><td>${esc((coment[f.key]!==undefined?coment[f.key]:f.base)||"")}${f.estado==="pendiente"?`<div style="font-size:10px;color:#92400e">(solicitud pendiente de aprobación)</div>`:""}</td></tr>`).join("")}</table>
+<div class="aviso">Recuerden que las solicitudes también deben quedar ingresadas en Talana para hacerse efectivas.</div>
+<div class="firma">Jefa Departamento de Áreas Verdes</div>
+<div class="np" style="text-align:center;margin-top:20px"><button onclick="window.print()" style="background:#1a5c35;color:#fff;border:none;padding:10px 28px;border-radius:8px;font-size:14px;cursor:pointer">🖨️ Imprimir / Guardar PDF</button></div></div></body></html>`;
+    const url=URL.createObjectURL(new Blob([html],{type:"text/html"}));const a=document.createElement("a");a.href=url;a.target="_blank";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  };
+  const lbl={fontSize:10,color:"#6aaa7a",display:"block",marginBottom:4,letterSpacing:"0.5px",textTransform:"uppercase"};
+  return (
+    <div className="ein">
+      <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:14,flexWrap:"wrap"}}>
+        <button className="btn-g" style={S.btn} onClick={onVolver}>← Volver</button>
+        <h1 style={{fontFamily:"'Playfair Display',serif",fontSize:20,fontWeight:900,flex:1}}>🏖️ Informe de vacaciones para RRHH</h1>
+      </div>
+      <div style={{...S.card,padding:14,marginBottom:12}}>
+        <div style={{display:"flex",gap:12,flexWrap:"wrap",alignItems:"flex-end"}}>
+          <div><label style={lbl}>Desde</label><input type="date" style={S.input} value={desde} onChange={e=>setDesde(e.target.value||hoyV)}/></div>
+          <div><label style={lbl}>Hasta</label><input type="date" style={S.input} value={hasta} onChange={e=>setHasta(e.target.value||sumV(hoyV,60))}/></div>
+          <label style={{fontSize:12,color:"#c0dac0",display:"flex",gap:6,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={incPend} onChange={e=>setIncPend(e.target.checked)}/> Incluir solicitudes pendientes</label>
+          <button className="btn-p" style={S.btn} onClick={generar}>🖨️ Generar informe ({sel.length})</button>
+        </div>
+        <div style={{fontSize:11,color:"#fbbf24",marginTop:8}}>⚠️ Recuerden que las solicitudes también deben quedar ingresadas en Talana para hacerse efectivas.</div>
+      </div>
+      {filas.length===0?(
+        <div style={{...S.card,padding:16,fontSize:13,color:"#6aaa7a"}}>No hay vacaciones registradas en ese período. Se toman de los eventos «Vacaciones» de la ficha de cada trabajador.</div>
+      ):filas.map(f=>(
+        <div key={f.key} style={{...S.card,padding:"10px 14px",marginBottom:6,opacity:excl[f.key]?0.45:1}}>
+          <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+            <input type="checkbox" checked={!excl[f.key]} onChange={e=>setExcl(p=>({...p,[f.key]:!e.target.checked}))}/>
+            <div style={{minWidth:200,flex:"1 1 200px"}}>
+              <div style={{fontWeight:700,fontSize:13}}>{f.nombre} <span style={{fontWeight:400,fontSize:11,color:"#6aaa7a"}}>· Áreas Verdes{f.cargo?` · ${f.cargo}`:""}</span></div>
+              <div style={{fontSize:12,color:"#93c5fd"}}>{fmt(f.inicio)} → {fmt(f.fin)} · {f.dias} día{f.dias!==1?"s":""} {f.estado==="pendiente"&&<span style={{color:"#fbbf24"}}>· pendiente de aprobación</span>}</div>
+            </div>
+            <input style={{...S.input,flex:"2 1 260px"}} placeholder="Comentarios (días progresivos u otra observación)" value={coment[f.key]!==undefined?coment[f.key]:f.base} onChange={e=>setComent(p=>({...p,[f.key]:e.target.value}))}/>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function InformeRRHH({ S, personal, bonosMasivos, setBonosMasivos, setPersonal, rendicionesRRHH, setRendicionesRRHH, onVolver }) {
   const hoy = new Date();
   const fechaHoyStr = hoy.toLocaleDateString("es-CL",{day:"numeric",month:"long",year:"numeric"});
@@ -29650,7 +29731,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-17.1";
+const BUILD_STAMP = "2026-12-18.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -33101,6 +33182,7 @@ export default function App() {
               </div>
               <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                 <button style={{...S.btn,background:"rgba(59,130,246,0.15)",color:"#93c5fd",border:"1px solid rgba(59,130,246,0.3)"}} onClick={()=>setPersonalVista("informe-rrhh")}>📄 Informe RRHH</button>
+                <button style={{...S.btn,background:"rgba(59,130,246,0.15)",color:"#93c5fd",border:"1px solid rgba(59,130,246,0.3)"}} onClick={()=>setPersonalVista("informe-vacaciones")}>🏖️ Informe vacaciones RRHH</button>
                 <button style={{...S.btn,background:"rgba(196,181,253,0.15)",color:"#c4b5fd",border:"1px solid rgba(196,181,253,0.3)"}} onClick={()=>setPersonalVista("bono-masivo")}>💰 Bono por Tarea</button>
                 {esProgramador&&<button style={{...S.btn,background:"rgba(245,158,11,0.12)",color:"#fbbf24",border:"1px solid rgba(245,158,11,0.25)"}} onClick={()=>setPersonalVista("accesos")}>🔑 Gestión de Accesos</button>}
                 {(esJefa||esProgramador)&&!soloLectura&&<button style={{...S.btn,background:"rgba(52,211,153,0.15)",color:"#34d399",border:"1px solid rgba(52,211,153,0.3)"}} onClick={()=>setShowCharla(v=>!v)}>📢 Registrar charla de seguridad</button>}
@@ -33203,6 +33285,10 @@ export default function App() {
 
         {vista==="personal"&&personalVista==="informe-rrhh"&&(
           <InformeRRHH S={S} personal={personal} bonosMasivos={bonosMasivos} setBonosMasivos={setBonosMasivos} setPersonal={setPersonal} rendicionesRRHH={rendicionesRRHH} setRendicionesRRHH={setRendicionesRRHH} onVolver={()=>setPersonalVista("lista")}/>
+        )}
+
+        {vista==="personal"&&personalVista==="informe-vacaciones"&&(
+          <ErrorBoundary><InformeVacacionesRRHH S={S} personal={personal} onVolver={()=>setPersonalVista("lista")}/></ErrorBoundary>
         )}
 
         {vista==="personal"&&personalVista==="bono-masivo"&&(
