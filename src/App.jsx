@@ -415,7 +415,7 @@ const condicionElementoDeTarea = (t, getZD, zonas=[], base=[]) => {
 const buscarDuplicadosMovidos = (tareasProg) => {
   const dias = Object.keys(tareasProg||{}).sort();
   const NO_FINAL = ["pendiente","por_designar","en_curso"];
-  const clave = t=>`${(t.zona||"").trim().toLowerCase()}|${(t.elemento||"").trim().toLowerCase()}|${(t.tarea||"").trim().toLowerCase()}`;
+  const clave = t=>`${(t.zona||"").trim().toLowerCase()}|${(t.elemento||"").trim().toLowerCase()}|${(t.tarea||"").trim().toLowerCase()}|${(t.responsable||"").trim().toLowerCase()}`;
   const hechas = [];
   dias.forEach(d=>normArrTP(tareasProg[d]).forEach(t=>{
     if(t && normalizarEstado(t.estado)==="hecha" && !t.trasladadaA) hechas.push({dia:d, t, k:clave(t)});
@@ -7359,11 +7359,14 @@ function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, g
     const yaExisten = getTareasDelDia(fecha).map(claveEnvioProp);
     const nuevos = [];
     const traslados = {}; // díaOrigen -> [ids originales]
-    items.forEach(({incluir,abierta,_movidoDesde,...t})=>{
+    items.forEach(({incluir,abierta,_movidoDesde,origenIdBase,...t})=>{
       if(yaExisten.includes(claveEnvioProp(t))) return;
       if(_movidoDesde){
-        (traslados[_movidoDesde] ||= []).push(String(t.id));
-        nuevos.push({...t, id:Date.now()+Math.random(), movidoDesde:_movidoDesde, origenTareaId:t.id});
+        // Si la propuesta es una copia de «Todos», el vínculo apunta a la tarea ORIGINAL (no al id de la copia).
+        const idOrig = origenIdBase ?? t.id;
+        const lista = (traslados[_movidoDesde] ||= []);
+        if(!lista.includes(String(idOrig))) lista.push(String(idOrig));
+        nuevos.push({...t, id:Date.now()+Math.random(), movidoDesde:_movidoDesde, origenTareaId:idOrig});
       } else {
         nuevos.push(t);
       }
@@ -7381,8 +7384,23 @@ function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, g
         return nuevo;
       });
     }
-    if(nuevos.length>0) setTareasDelDia(fecha, [...getTareasDelDia(fecha), ...nuevos]);
+    if(nuevos.length>0){
+      verifEnvioPropRef.current = {fecha, ids:nuevos.map(t=>t.id), nombres:nuevos.map(t=>`${t.tarea} (${t.responsable||"sin asignar"})`)};
+      setTareasDelDia(fecha, [...getTareasDelDia(fecha), ...nuevos]);
+    }
   };
+  // Verifica que lo enviado desde «Proponer del día» quedó realmente guardado en el día; si no, avisa.
+  const verifEnvioPropRef = React.useRef(null);
+  React.useEffect(()=>{
+    const v = verifEnvioPropRef.current; if(!v) return;
+    const tm = setTimeout(()=>{
+      const dd=(tareas||{})[v.fecha]; const act=(Array.isArray(dd)?dd:(dd&&typeof dd==="object"?Object.values(dd):[])).map(t=>String(t&&t.id));
+      const faltan = v.ids.filter(id=>!act.includes(String(id)));
+      verifEnvioPropRef.current = null;
+      if(faltan.length) setAviso(`⚠️ ${faltan.length} de ${v.ids.length} tarea(s) enviadas NO quedaron guardadas en ${v.fecha}. Revisa y vuelve a enviarlas desde «Proponer del día».`);
+    }, 2500);
+    return ()=>clearTimeout(tm);
+  },[tareas]);
 
   // Si alguna tarea propuesta es para un jardinero cuyo turno de ese día ya está cerrado, avisa y deja elegir.
   const resolverCierresEnvio = async (envio) => {
@@ -7836,7 +7854,7 @@ function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, g
                                         setPreviewProp(prev=>{
                                           const sinEsta = prev.filter((x,xi)=>xi!==iRealProp);
                                           const loteId = "lote_"+Date.now()+"_"+Math.random().toString(36).slice(2);
-                                          const copias = listaTodosProp.map(pp2=>({...p,id:Date.now()+Math.random(),responsable:pp2.nombre,estado:"pendiente",loteTodosId:loteId}));
+                                          const copias = listaTodosProp.map(pp2=>({...p,id:Date.now()+Math.random(),origenIdBase:p.origenIdBase??p.id,responsable:pp2.nombre,estado:"pendiente",loteTodosId:loteId}));
                                           return [...sinEsta, ...copias];
                                         });
                                         return;
@@ -29731,7 +29749,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-18.1";
+const BUILD_STAMP = "2026-12-18.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
