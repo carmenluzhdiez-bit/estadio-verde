@@ -449,7 +449,8 @@ const RETENCION_HONORARIOS = 0.1525;
 const retencionHonorarios = (tipoDoc, bruto) => tipoDoc==="Boleta de Honorarios" ? Math.round(Number(bruto||0)*RETENCION_HONORARIOS) : 0;
 // Monto bruto del documento y monto que realmente sale del fondo: en boleta de honorarios se paga solo el líquido (Contabilidad paga la retención); en el resto, el bruto.
 const brutoCompra = (c) => Number(c?.totalBrutoDoc||c?.totalBruto||c?.totalNeto||0);
-const montoCompra = (c) => brutoCompra(c) - retencionHonorarios(c?.tipoDoc, brutoCompra(c));
+// Si la boleta se ingresó por el LÍQUIDO acordado (liquidoDoc), ese es el monto que sale del fondo (evita diferencias de $1 por redondeo).
+const montoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && Number(c?.liquidoDoc)>0) ? Number(c.liquidoDoc) : brutoCompra(c) - retencionHonorarios(c?.tipoDoc, brutoCompra(c));
 const CAUSAS_NO_PUDO = [
   {k:"lluvia",   icon:"🌧️", label:"Lluvia / clima",                pref:"No se pudo — Lluvia"},
   {k:"maquina",  icon:"🔧", label:"Falla de máquina o equipo",     pref:"Falla de máquina o equipo"},
@@ -13729,14 +13730,28 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
   const [form, setForm] = React.useState(emptyForm);
 
   // ── Cálculo automático por ítem ───────────────────────────────────────────
-  const calcItem = (item) => {
+  const esLiqHon = (modo) => form.tipoDoc==="Boleta de Honorarios" && (modo??form.montoModo)==="liquido";
+  const calcItem = (item, modo) => {
     const cant = Number(item.cantidad)||1;
     const pu   = Number(item.precioUnitario)||0;
     const neto = Math.round(cant*pu);
     const esNC = form.tipoDoc==="Nota de Crédito";
     const iva  = (form.tipoDoc==="Boleta"||form.tipoDoc==="Boleta de Honorarios"||esNC)?0:Math.round(neto*0.19);
+    // Honorarios por líquido: lo digitado es el líquido; el bruto de la boleta = líquido ÷ (1 − retención).
+    if(esLiqHon(modo)) return {...item, totalNeto:neto||"", iva:"", totalBruto:Math.round(neto/(1-RETENCION_HONORARIOS))||""};
     return {...item, totalNeto:neto||"", iva:iva||"", totalBruto:(neto+iva)||""};
   };
+  const totalesDocItems = (items, modo) => {
+    const totalNeto  = items.reduce((a,it)=>a+Number(it.totalNeto||0),0);
+    const ivaTotal   = items.reduce((a,it)=>a+Number(it.iva||0),0);
+    const liq = esLiqHon(modo);
+    const totalBruto = liq ? Math.round(totalNeto/(1-RETENCION_HONORARIOS)) : items.reduce((a,it)=>a+Number(it.totalBruto||0),0);
+    return {totalNetoDoc:totalNeto||"", ivaDoc:ivaTotal||"", totalBrutoDoc:totalBruto||"", liquidoDoc: liq ? (totalNeto||"") : ""};
+  };
+  const cambiarModoMonto = (modo) => setForm(p=>{
+    const items = p.items.map(it=>(it.precioUnitario!==""&&it.precioUnitario!==undefined)?calcItem(it,modo):it);
+    return {...p, montoModo:modo, items, ...totalesDocItems(items, modo)};
+  });
 
   const updateItem = (idx, patch) => {
     const items = form.items.map((it,i)=>{
@@ -13745,20 +13760,14 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
       if(patch.cantidad!==undefined||patch.precioUnitario!==undefined) return calcItem(next);
       return next;
     });
-    const totalNeto  = items.reduce((a,it)=>a+Number(it.totalNeto||0),0);
-    const ivaTotal   = items.reduce((a,it)=>a+Number(it.iva||0),0);
-    const totalBruto = items.reduce((a,it)=>a+Number(it.totalBruto||0),0);
-    setForm(p=>({...p, items, totalNetoDoc:totalNeto||"", ivaDoc:ivaTotal||"", totalBrutoDoc:totalBruto||""}));
+    setForm(p=>({...p, items, ...totalesDocItems(items)}));
   };
 
   const addItem = () => setForm(p=>({...p, items:[...p.items,{...emptyItem,id:Date.now()}]}));
   const removeItem = (idx) => {
     if(form.items.length===1) return;
     const items = form.items.filter((_,i)=>i!==idx);
-    const totalNeto  = items.reduce((a,it)=>a+Number(it.totalNeto||0),0);
-    const ivaTotal   = items.reduce((a,it)=>a+Number(it.iva||0),0);
-    const totalBruto = items.reduce((a,it)=>a+Number(it.totalBruto||0),0);
-    setForm(p=>({...p,items,totalNetoDoc:totalNeto||"",ivaDoc:ivaTotal||"",totalBrutoDoc:totalBruto||""}));
+    setForm(p=>({...p,items,...totalesDocItems(items)}));
   };
 
   // ── CRUD ──────────────────────────────────────────────────────────────────
@@ -14640,7 +14649,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                           {["unidad","kg","L","ml","g","m²","m³","m","hora","servicio","saco","caja"].map(u=><option key={u}>{u}</option>)}
                         </select>
                       </div>
-                      <div><label style={labelSt}>{esSinIva?"Valor unitario":"P. unitario neto"}</label><input type="number" min={0} style={S.input} value={item.precioUnitario} onChange={e=>updateItem(idx,{precioUnitario:e.target.value})}/></div>
+                      <div><label style={labelSt}>{esSinIva?(form.tipoDoc==="Boleta de Honorarios"&&form.montoModo==="liquido"?"Valor unitario (líquido)":"Valor unitario"):"P. unitario neto"}</label><input type="number" min={0} style={S.input} value={item.precioUnitario} onChange={e=>updateItem(idx,{precioUnitario:e.target.value})}/></div>
                       {!esSinIva&&<div><label style={labelSt}>Total bruto</label><input type="number" style={{...S.input,background:"rgba(59,130,246,0.08)",fontWeight:600}} value={item.totalBruto} readOnly/></div>}
                     </div>
                     <div style={{marginTop:8}}>
@@ -14695,9 +14704,16 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                 {/* Totales documento */}
                 <div style={{display:"grid",gridTemplateColumns:(esSinIva&&form.tipoDoc!=="Boleta de Honorarios")?"1fr":"1fr 1fr 1fr",gap:8,marginTop:10,background:"rgba(59,130,246,0.06)",borderRadius:8,padding:"10px 12px",border:"1px solid rgba(59,130,246,0.15)"}}>
                   {form.tipoDoc==="Boleta de Honorarios" ? (<>
+                    <div style={{gridColumn:"1/-1",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+                      <span style={{fontSize:11,color:"#93c5fd"}}>Monto ingresado en los ítems:</span>
+                      {[["bruto","Bruto de la boleta"],["liquido","Líquido a pagar"]].map(([k,l])=>(
+                        <button key={k} type="button" onClick={()=>cambiarModoMonto(k)} style={{cursor:"pointer",borderRadius:6,padding:"3px 10px",fontSize:11,border:`1px solid ${(form.montoModo||"bruto")===k?"rgba(34,197,94,0.6)":"rgba(255,255,255,0.15)"}`,background:(form.montoModo||"bruto")===k?"rgba(34,197,94,0.18)":"transparent",color:(form.montoModo||"bruto")===k?"#86efac":"#9ca3af"}}>{l}</button>
+                      ))}
+                      {form.montoModo==="liquido"&&<span style={{fontSize:10,color:"#fbbf24"}}>El bruto se calcula como líquido ÷ 0,8475 (retención 15,25 %).</span>}
+                    </div>
                     <div><label style={labelSt}>Monto bruto boleta</label><input type="number" style={{...S.input,background:"rgba(59,130,246,0.12)",fontWeight:700,color:"#93c5fd"}} value={form.totalBrutoDoc} readOnly/></div>
                     <div><label style={labelSt}>Retención 15,25 %</label><input type="number" style={{...S.input,background:"rgba(245,158,11,0.10)",color:"#fbbf24",fontWeight:700}} value={retencionHonorarios(form.tipoDoc,form.totalBrutoDoc)||""} readOnly/></div>
-                    <div><label style={labelSt}>Líquido a pagar</label><input type="number" style={{...S.input,background:"rgba(34,197,94,0.10)",color:"#86efac",fontWeight:700}} value={form.totalBrutoDoc?(Number(form.totalBrutoDoc)-retencionHonorarios(form.tipoDoc,form.totalBrutoDoc)):""} readOnly/></div>
+                    <div><label style={labelSt}>Líquido a pagar</label><input type="number" style={{...S.input,background:"rgba(34,197,94,0.10)",color:"#86efac",fontWeight:700}} value={form.montoModo==="liquido"&&Number(form.liquidoDoc)>0?form.liquidoDoc:(form.totalBrutoDoc?(Number(form.totalBrutoDoc)-retencionHonorarios(form.tipoDoc,form.totalBrutoDoc)):"")} readOnly/></div>
                   </>) : esSinIva ? (
                     <div><label style={labelSt}>Total documento</label><input type="number" style={{...S.input,background:"rgba(59,130,246,0.12)",fontWeight:700,color:"#93c5fd"}} value={form.totalBrutoDoc} readOnly/></div>
                   ) : (<>
@@ -29751,7 +29767,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-21.1";
+const BUILD_STAMP = "2026-12-21.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
