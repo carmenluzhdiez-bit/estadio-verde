@@ -29770,7 +29770,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-21.5";
+const BUILD_STAMP = "2026-12-21.6";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30559,6 +30559,30 @@ export default function App() {
           next[destino]=[...dest,{...t,id:Date.now()+Math.random(),fecha:destino,estado:"pendiente",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
             notas:((t.notas?t.notas+" | ":"")+"Pasó automáticamente desde "+c.d).slice(0,400)}];
         }
+      });
+      return next;
+    });
+  },[tareasProg,progReady,esJefa,soloLectura]);
+  // ── Reparación de traslados CRUZADOS: la tarea del día A está «trasladada al B» y su copia en B está «trasladada al A» (ida y vuelta),
+  // por lo que quedaba bloqueada sin poder editarse ni deshacerse. Se limpia la marca de la copia del día posterior (la vigente). ──
+  useEffect(()=>{
+    if(!progReady || !esJefa || soloLectura) return;
+    const nA=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+    const claveT=t=>[t.zona,t.elemento,t.tarea].join("_");
+    const fix=[];
+    Object.keys(tareasProg).forEach(d=>{
+      nA(tareasProg[d]).forEach(t=>{
+        if(!t||!t.trasladadaA||t.trasladadaA>=d) return; // solo traslados hacia atrás
+        const e=t.trasladadaA;
+        const vuelta=nA(tareasProg[e]).some(x=>x&&x.trasladadaA===d&&claveT(x)===claveT(t));
+        if(vuelta) fix.push({d,id:t.id});
+      });
+    });
+    if(!fix.length) return;
+    setTareasProg(prev=>{
+      const next={...prev};
+      fix.forEach(f=>{
+        next[f.d]=nA(next[f.d]).map(x=>{ if(!x||String(x.id)!==String(f.id)) return x; const y={...x}; delete y.trasladadaA; return y; });
       });
       return next;
     });
