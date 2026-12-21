@@ -6780,11 +6780,11 @@ function FrecuenciaPorTareaTipo({ S, zonas, getAllElems, getZD, setElemFrecsBulk
     marcados.forEach(e=>{
       (porZona[e.zonaId]=porZona[e.zonaId]||[]).push({
         eid:e.id, isCustom:e.isCustom,
-        frecuencias:e.frecs.map(f=>f.tarea===tareaSel?{...f,intervaloDias:String(n)}:f),
+        frecuencias:e.frecs.map(f=>f.tarea===tareaSel?{...f,intervaloDias:String(n),proximaFechaManual:""}:f),
       });
     });
     Object.entries(porZona).forEach(([zid,updates])=>setElemFrecsBulk(zid,updates));
-    setMsg(`✅ «${tareaSel}» quedó cada ${n} día(s) en ${marcados.length} elemento(s). No se modificaron las fechas de última realización.`);
+    setMsg(`✅ «${tareaSel}» quedó cada ${n} día(s) en ${marcados.length} elemento(s). No se modificaron las fechas de última realización; la próxima fecha se recalculó sola.`);
     setDias(""); setExcluidos({});
   };
   const lbl = {fontSize:11,color:"#6aaa7a",display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:"0.5px"};
@@ -9478,7 +9478,9 @@ function FrecuenciasPanel({ zid, eid, tipo, isCustom, S, getFrecs, setFrecs }) {
   React.useEffect(()=>{ setFrecLocal(getFrecs(zid,eid,tipo,isCustom)); setGuardado(false); },[zid,eid]);
 
   const frecuencias = frecLocal;
-  const updateFila = (i, campo, valor) => setFrecLocal(arr=>arr.map((f,j)=>j===i?{...f,[campo]:valor}:f));
+  // Al cambiar el intervalo o los días en que nunca se hace, se borra la «próxima fecha» fijada a mano
+  // (si no, mandaba sobre el cálculo y PRÓXIMA VEZ / Proponer del día seguían con la fecha vieja).
+  const updateFila = (i, campo, valor) => setFrecLocal(arr=>arr.map((f,j)=>j===i?{...f,[campo]:valor,...((campo==="diasProhibidosGlobal"||campo==="intervaloDias")?{proximaFechaManual:""}:{})}:f));
   const updateEstacion = (i, est, campo, valor) => setFrecLocal(arr=>arr.map((f,j)=>j===i?{...f,[est]:{...(f[est]||{}), [campo]:valor}}:f));
 
   const addFila = () => {
@@ -29749,7 +29751,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-18.2";
+const BUILD_STAMP = "2026-12-21.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
