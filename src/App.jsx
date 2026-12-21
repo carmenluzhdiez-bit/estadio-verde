@@ -29770,7 +29770,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-21.4";
+const BUILD_STAMP = "2026-12-21.5";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30558,6 +30558,54 @@ export default function App() {
         if(!dup){
           next[destino]=[...dest,{...t,id:Date.now()+Math.random(),fecha:destino,estado:"pendiente",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
             notas:((t.notas?t.notas+" | ":"")+"Pasó automáticamente desde "+c.d).slice(0,400)}];
+        }
+      });
+      return next;
+    });
+  },[tareasProg,progReady,esJefa,soloLectura]);
+  // ── «No se pudo» (salvo lluvia / suelo húmedo, que tienen su propio manejo): pasan solas como PENDIENTES al siguiente día hábil,
+  // con el mismo responsable y el motivo en la nota. La original queda «trasladada» a esa fecha. Solo Jefa/Programador; últimos 14 días. ──
+  useEffect(()=>{
+    if(!progReady || !esJefa || soloLectura) return;
+    const hoyC = fechaLocal();
+    const nA=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+    const sumar=(f,n)=>new Date(new Date(f+"T12:00:00").getTime()+n*86400000).toISOString().slice(0,10);
+    const limite = sumar(hoyC,-14);
+    const yaCopiadas=new Set();
+    const hechas={};
+    const claveT=t=>[t.zona,t.elemento,t.tarea,t.responsable||""].join("_");
+    Object.entries(tareasProg).forEach(([d,arr])=>nA(arr).forEach(t=>{
+      if(!t) return;
+      if(t.origenTareaId) yaCopiadas.add(String(t.origenTareaId));
+      if(normalizarEstado(t.estado)==="hecha" && !t.trasladadaA){ const k=claveT(t); if(!hechas[k]||d>hechas[k]) hechas[k]=d; }
+    }));
+    const cands=[];
+    Object.keys(tareasProg).forEach(d=>{
+      if(d>hoyC||d<limite) return;
+      nA(tareasProg[d]).forEach(t=>{
+        if(!t||t.trasladadaA||t.anuladaNoPudo) return;
+        if(normalizarEstado(t.estado)!=="no_pudo" || esNoPudoLluvia(t)) return;
+        if(yaCopiadas.has(String(t.id))) return;
+        if(hechas[claveT(t)] && hechas[claveT(t)]>=d) return; // ya se hizo ese día o después
+        cands.push({d,id:t.id});
+      });
+    });
+    if(!cands.length) return;
+    setTareasProg(prev=>{
+      const next={...prev};
+      cands.forEach(c=>{
+        const arrO=nA(next[c.d]); const t=arrO.find(x=>x&&String(x.id)===String(c.id)); if(!t) return;
+        let destino=diasHabiles(c.d,1);
+        if(destino<=c.d || destino<hoyC) destino = new Date(hoyC+"T12:00:00").getDay()===0 ? sumar(hoyC,1) : hoyC;
+        if(destino<=c.d) destino=diasHabiles(c.d,1);
+        const dest=nA(next[destino]);
+        const dup=dest.some(x=>x&&claveT(x)===claveT(t)&&!["hecha","completada","no_pudo"].includes(normalizarEstado(x.estado)));
+        next[c.d]=arrO.map(x=>x&&String(x.id)===String(c.id)?{...x,trasladadaA:destino}:x);
+        if(!dup){
+          const copia={...t,id:Date.now()+Math.random(),fecha:destino,estado:t.responsable?"pendiente":"por_designar",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
+            notas:((t.notas?t.notas+" | ":"")+"No se pudo el "+c.d+(t.notaWorker?" — "+t.notaWorker:"")).slice(0,400)};
+          delete copia.trasladadaA; copia.notaWorker=""; copia.causaNoPudo="";
+          next[destino]=[...dest,copia];
         }
       });
       return next;
