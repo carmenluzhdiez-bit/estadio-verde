@@ -449,9 +449,10 @@ const RETENCION_HONORARIOS = 0.1525;
 const retencionHonorarios = (tipoDoc, bruto) => tipoDoc==="Boleta de Honorarios" ? Math.round(Number(bruto||0)*RETENCION_HONORARIOS) : 0;
 // Monto bruto del documento y monto que realmente sale del fondo: en boleta de honorarios se paga solo el líquido (Contabilidad paga la retención); en el resto, el bruto.
 const brutoCompra = (c) => Number(c?.totalBrutoDoc||c?.totalBruto||c?.totalNeto||0);
-// Montos en estados de cuenta, rendición, resúmenes y listas: SIEMPRE el bruto del documento (en honorarios, el costo imputado a la cuenta).
-// El líquido (lo que recibe el prestador) y la retención se informan como nota. Si la boleta se ingresó por el líquido acordado (liquidoDoc), se usa ese valor exacto.
-const montoCompra = (c) => brutoCompra(c);
+// Si la boleta se ingresó por el líquido acordado (liquidoDoc), se usa ese valor exacto (sin diferencias de $1 por redondeo).
+// Honorarios: el monto mostrado es lo efectivamente PAGADO. Modo «bruto» → se pagó el bruto de la boleta; modo «líquido» → se pagó el líquido.
+// Compras antiguas sin modo guardado conservan el criterio anterior (se paga el líquido).
+const montoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && c?.montoModo!=="bruto") ? liquidoCompra(c) : brutoCompra(c);
 const liquidoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && Number(c?.liquidoDoc)>0) ? Number(c.liquidoDoc) : brutoCompra(c) - retencionHonorarios(c?.tipoDoc, brutoCompra(c));
 const CAUSAS_NO_PUDO = [
   {k:"lluvia",   icon:"🌧️", label:"Lluvia / clima",                pref:"No se pudo — Lluvia"},
@@ -13722,7 +13723,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
 
   const emptyForm = {
     fecha:hoy.toISOString().slice(0,10),
-    proveedor:"", rut:"", nDocumento:"", tipoDoc:"Factura",
+    proveedor:"", rut:"", nDocumento:"", tipoDoc:"Factura", montoModo:"bruto",
     cuenta:"", responsable:"",
     fechaPago:"", formaPago:"transferencia", bancoPago:"", nTransferencia:"",
     estado:"pendiente", obs:"",
@@ -13904,7 +13905,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
       const notasHtml = notasVinc.length>0?`<tr><td colspan="8" style="padding:3px 8px 3px 24px;font-size:10px;color:#777;background:#fffde7;border:1px solid #e0e0e0"><em>NP vinculadas: ${notasVinc.map(np=>"NP "+np.nDocumento+" ("+np.fecha+")").join(", ")}</em></td></tr>`:"";
       return `<tr>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.fecha}</td>
-        <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.tipoDoc} N°${c.nDocumento||"—"}${c.tipoDoc==="Boleta de Honorarios"?`<br><span style="font-size:9px;color:#92400e">Bruto boleta: $${brutoCompra(c).toLocaleString("es-CL")} · Retención 15,25 %: $${(brutoCompra(c)-liquidoCompra(c)).toLocaleString("es-CL")} · Líquido pagado al prestador: $${liquidoCompra(c).toLocaleString("es-CL")}</span>`:""}</td>
+        <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.tipoDoc} N°${c.nDocumento||"—"}${c.tipoDoc==="Boleta de Honorarios"?`<br><span style="font-size:9px;color:#92400e">Bruto boleta: $${brutoCompra(c).toLocaleString("es-CL")} · Retención 15,25 %: $${retencionHonorarios(c.tipoDoc,brutoCompra(c)).toLocaleString("es-CL")} · Líquido: $${liquidoCompra(c).toLocaleString("es-CL")} · Monto pagado: $${montoCompra(c).toLocaleString("es-CL")}</span>`:""}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.proveedor||"—"}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${items.map(it=>it.descripcion+(it.categoria?" ("+it.categoria+")":"")).join("<br>")}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px;text-align:right">${esSinIvaDoc?"":(esNC?"-":"")+"$"+items.reduce((a,it)=>a+Number(it.totalNeto||0),0).toLocaleString("es-CL")}</td>
@@ -14707,7 +14708,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                 <div style={{display:"grid",gridTemplateColumns:(esSinIva&&form.tipoDoc!=="Boleta de Honorarios")?"1fr":"1fr 1fr 1fr",gap:8,marginTop:10,background:"rgba(59,130,246,0.06)",borderRadius:8,padding:"10px 12px",border:"1px solid rgba(59,130,246,0.15)"}}>
                   {form.tipoDoc==="Boleta de Honorarios" ? (<>
                     <div style={{gridColumn:"1/-1",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
-                      <span style={{fontSize:11,color:"#93c5fd"}}>Monto ingresado en los ítems:</span>
+                      <span style={{fontSize:11,color:"#93c5fd"}}>Monto ingresado y pagado (lo que sale en rendición y gastos):</span>
                       {[["bruto","Bruto de la boleta"],["liquido","Líquido a pagar"]].map(([k,l])=>(
                         <button key={k} type="button" onClick={()=>cambiarModoMonto(k)} style={{cursor:"pointer",borderRadius:6,padding:"3px 10px",fontSize:11,border:`1px solid ${(form.montoModo||"bruto")===k?"rgba(34,197,94,0.6)":"rgba(255,255,255,0.15)"}`,background:(form.montoModo||"bruto")===k?"rgba(34,197,94,0.18)":"transparent",color:(form.montoModo||"bruto")===k?"#86efac":"#9ca3af"}}>{l}</button>
                       ))}
@@ -15230,7 +15231,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                         return <div key={c.id} style={{fontSize:12,color:"#7aaa80",padding:"3px 0",borderBottom:"1px solid rgba(255,255,255,0.04)"}}>
                           <div style={{display:"flex",justifyContent:"space-between"}}>
                             <span>{c.proveedor} · {c.tipoDoc} {c.nDocumento} ({items.length} ítem{items.length!==1?"s":""}){esNC&&<span style={{color:"#f87171",fontWeight:600}}> · descuenta del total</span>}</span>
-                            <span style={{fontWeight:600,color:esNC?"#f87171":"#93c5fd"}}>{esNC?"− ":""}${montoCompra(c).toLocaleString("es-CL")}{c.tipoDoc==="Boleta de Honorarios"&&<span style={{display:"block",fontSize:10,fontWeight:400,color:"#fbbf24"}}>bruto · ret. 15,25 % ${(brutoCompra(c)-liquidoCompra(c)).toLocaleString("es-CL")} · líquido pagado ${liquidoCompra(c).toLocaleString("es-CL")}</span>}</span>
+                            <span style={{fontWeight:600,color:esNC?"#f87171":"#93c5fd"}}>{esNC?"− ":""}${montoCompra(c).toLocaleString("es-CL")}{c.tipoDoc==="Boleta de Honorarios"&&<span style={{display:"block",fontSize:10,fontWeight:400,color:"#fbbf24"}}>bruto boleta ${brutoCompra(c).toLocaleString("es-CL")} · ret. 15,25 % ${retencionHonorarios(c.tipoDoc,brutoCompra(c)).toLocaleString("es-CL")} · líquido ${liquidoCompra(c).toLocaleString("es-CL")} · pagado: ${c.montoModo==="bruto"?"bruto":"líquido"}</span>}</span>
                           </div>
                         </div>;
                       })}
@@ -29769,7 +29770,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-21.3";
+const BUILD_STAMP = "2026-12-21.4";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
