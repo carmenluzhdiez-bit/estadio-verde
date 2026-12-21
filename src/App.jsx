@@ -449,8 +449,10 @@ const RETENCION_HONORARIOS = 0.1525;
 const retencionHonorarios = (tipoDoc, bruto) => tipoDoc==="Boleta de Honorarios" ? Math.round(Number(bruto||0)*RETENCION_HONORARIOS) : 0;
 // Monto bruto del documento y monto que realmente sale del fondo: en boleta de honorarios se paga solo el líquido (Contabilidad paga la retención); en el resto, el bruto.
 const brutoCompra = (c) => Number(c?.totalBrutoDoc||c?.totalBruto||c?.totalNeto||0);
-// Si la boleta se ingresó por el LÍQUIDO acordado (liquidoDoc), ese es el monto que sale del fondo (evita diferencias de $1 por redondeo).
-const montoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && Number(c?.liquidoDoc)>0) ? Number(c.liquidoDoc) : brutoCompra(c) - retencionHonorarios(c?.tipoDoc, brutoCompra(c));
+// Montos en estados de cuenta, rendición, resúmenes y listas: SIEMPRE el bruto del documento (en honorarios, el costo imputado a la cuenta).
+// El líquido (lo que recibe el prestador) y la retención se informan como nota. Si la boleta se ingresó por el líquido acordado (liquidoDoc), se usa ese valor exacto.
+const montoCompra = (c) => brutoCompra(c);
+const liquidoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && Number(c?.liquidoDoc)>0) ? Number(c.liquidoDoc) : brutoCompra(c) - retencionHonorarios(c?.tipoDoc, brutoCompra(c));
 const CAUSAS_NO_PUDO = [
   {k:"lluvia",   icon:"🌧️", label:"Lluvia / clima",                pref:"No se pudo — Lluvia"},
   {k:"maquina",  icon:"🔧", label:"Falla de máquina o equipo",     pref:"Falla de máquina o equipo"},
@@ -13902,7 +13904,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
       const notasHtml = notasVinc.length>0?`<tr><td colspan="8" style="padding:3px 8px 3px 24px;font-size:10px;color:#777;background:#fffde7;border:1px solid #e0e0e0"><em>NP vinculadas: ${notasVinc.map(np=>"NP "+np.nDocumento+" ("+np.fecha+")").join(", ")}</em></td></tr>`:"";
       return `<tr>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.fecha}</td>
-        <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.tipoDoc} N°${c.nDocumento||"—"}${c.tipoDoc==="Boleta de Honorarios"?`<br><span style="font-size:9px;color:#92400e">Bruto boleta: $${brutoCompra(c).toLocaleString("es-CL")} · Retención 15,25 % (la paga Contabilidad): $${retencionHonorarios(c.tipoDoc,brutoCompra(c)).toLocaleString("es-CL")}</span>`:""}</td>
+        <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.tipoDoc} N°${c.nDocumento||"—"}${c.tipoDoc==="Boleta de Honorarios"?`<br><span style="font-size:9px;color:#92400e">Bruto boleta: $${brutoCompra(c).toLocaleString("es-CL")} · Retención 15,25 %: $${(brutoCompra(c)-liquidoCompra(c)).toLocaleString("es-CL")} · Líquido pagado al prestador: $${liquidoCompra(c).toLocaleString("es-CL")}</span>`:""}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.proveedor||"—"}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${items.map(it=>it.descripcion+(it.categoria?" ("+it.categoria+")":"")).join("<br>")}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px;text-align:right">${esSinIvaDoc?"":(esNC?"-":"")+"$"+items.reduce((a,it)=>a+Number(it.totalNeto||0),0).toLocaleString("es-CL")}</td>
@@ -15228,7 +15230,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                         return <div key={c.id} style={{fontSize:12,color:"#7aaa80",padding:"3px 0",borderBottom:"1px solid rgba(255,255,255,0.04)"}}>
                           <div style={{display:"flex",justifyContent:"space-between"}}>
                             <span>{c.proveedor} · {c.tipoDoc} {c.nDocumento} ({items.length} ítem{items.length!==1?"s":""}){esNC&&<span style={{color:"#f87171",fontWeight:600}}> · descuenta del total</span>}</span>
-                            <span style={{fontWeight:600,color:esNC?"#f87171":"#93c5fd"}}>{esNC?"− ":""}${montoCompra(c).toLocaleString("es-CL")}{c.tipoDoc==="Boleta de Honorarios"&&<span style={{display:"block",fontSize:10,fontWeight:400,color:"#fbbf24"}}>líquido a pagar · bruto ${brutoCompra(c).toLocaleString("es-CL")} − ret. 15,25 % ${retencionHonorarios(c.tipoDoc,brutoCompra(c)).toLocaleString("es-CL")}</span>}</span>
+                            <span style={{fontWeight:600,color:esNC?"#f87171":"#93c5fd"}}>{esNC?"− ":""}${montoCompra(c).toLocaleString("es-CL")}{c.tipoDoc==="Boleta de Honorarios"&&<span style={{display:"block",fontSize:10,fontWeight:400,color:"#fbbf24"}}>bruto · ret. 15,25 % ${(brutoCompra(c)-liquidoCompra(c)).toLocaleString("es-CL")} · líquido pagado ${liquidoCompra(c).toLocaleString("es-CL")}</span>}</span>
                           </div>
                         </div>;
                       })}
@@ -29767,7 +29769,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-21.2";
+const BUILD_STAMP = "2026-12-21.3";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
