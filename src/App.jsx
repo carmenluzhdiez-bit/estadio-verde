@@ -307,6 +307,25 @@ const ajustarProximaPorProhibidos = (proxima, f) => {
   if(adelante) return adelante;
   return atras || proxima;
 };
+// Frecuencias antiguas «por estación» sin valor válido en la estación de la fecha: no se calculan ni se proponen
+// (parece que «desaparecen» al cambiar de estación). Devuelve el texto del problema, o "" si está bien.
+const motivoSinFrecEstacion = (f, fecha) => {
+  if(!f || f.intervaloDias || f.proximaFechaManual || f.modo==="diasSemana" || f.diasMinimos) return "";
+  const est = estacionDeFecha(fecha);
+  const nombreEst = (ESTACIONES[est]&&ESTACIONES[est].label)||est;
+  const valida = v => { if(v&&typeof v==="object") return !["noaplica","segunecesidad"].includes(v.tipo) && (Number(v.cadaDias)||v.cadaDias); return !!v && !["noaplica","unavez","segunecesidad"].includes(v); };
+  const v = f[est];
+  if(valida(v)) return "";
+  const otras = ["verano","otono","invierno","primavera"].filter(k=>k!==est && valida(f[k]));
+  if(!otras.length) return ""; // ninguna estación tiene frecuencia: tarea «según necesidad / no aplica» a propósito
+  const vacia = v===undefined||v===null||v===""||(typeof v==="object"&&!v.tipo&&!v.cadaDias);
+  return vacia ? `sin frecuencia definida para ${nombreEst}` : `marcada «No aplica / según necesidad» en ${nombreEst}`;
+};
+const listarFrecSinEstacion = (elems, getFrecsDe, nombreZona, fecha) => {
+  const out=[];
+  (elems||[]).forEach(e=>{ (getFrecsDe(e)||[]).forEach(f=>{ const m=motivoSinFrecEstacion(f,fecha); if(m) out.push(`${nombreZona} · ${e.nombre} — ${f.tarea}: ${m}`); }); });
+  return out;
+};
 const calcProximaFrecGlobal = (f, refFecha) => {
   const ref = new Date(refFecha+"T12:00:00");
   const prohibidosGlobal = (f.diasProhibidosGlobal||[]).map(Number);
@@ -7353,6 +7372,16 @@ function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, g
     // No proponer tareas en domingo
     const diaSemana = new Date(fecha+"T12:00:00").getDay();
     if(diaSemana===0) return alert("⚠️ Es domingo. Las tareas no se programan automáticamente en domingo. Agrégalas manualmente si hay turno especial.");
+    // Aviso: frecuencias «por estación» sin valor en la estación de esta fecha (no se proponen hasta corregirlas)
+    {
+      const sinEst=[];
+      zonas.forEach(z=>{
+        if(z.id===31||(z.nombre||"").toLowerCase().includes("golf")) return;
+        const zd=getZD(z.id);
+        sinEst.push(...listarFrecSinEstacion(getAllElems(z.id), e=>e.isCustom?((zd.elementosCustom||[]).find(x=>x.id===e.id)?.frecuencias||[]):(zd.elementos?.[e.id]?.frecuencias||[]), zd.nombreCustom||z.nombre, fecha));
+      });
+      if(sinEst.length) setTimeout(()=>alert(`⚠️ ${sinEst.length} frecuencia(s) por estación NO se están proponiendo en ${fecha}:\n\n`+sinEst.slice(0,12).join("\n")+(sinEst.length>12?`\n… y ${sinEst.length-12} más`:"")+"\n\nCorrígelas en Programar → Frecuencias (define «Cada cuántos días»)."),200);
+    }
     if(propuestas.length===0) return alert("No hay tareas pendientes según las frecuencias definidas para esta fecha.\n\nRevisa que las macrozonas tengan 'Última realización' registrada en sus frecuencias.");
     setPreviewProp(propuestas);
   };
@@ -20932,6 +20961,10 @@ function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, set
           });
           const propuestasUnicas=propuestas.filter(pP=>vistasGolf.get(norm(pP.zona)+"|"+norm(pP.elemento)+"|"+norm(pP.tarea))===pP);
           propuestas.length=0; propuestasUnicas.forEach(pP=>propuestas.push(pP));
+          {
+            const sinEstG=listarFrecSinEstacion(elems, e=>((zdatG.elementos?.[e.id]||(zdatG.elementosCustom||[]).find(x=>x.id===e.id))?.frecuencias||[]), nombreZona, fechaProponerGolf);
+            if(sinEstG.length) setTimeout(()=>alert(`⚠️ ${sinEstG.length} frecuencia(s) de Golf por estación NO se están proponiendo en ${fechaProponerGolf}:\n\n`+sinEstG.slice(0,12).join("\n")+(sinEstG.length>12?`\n… y ${sinEstG.length-12} más`:"")+"\n\nCorrígelas en Golf → Frecuencias (define «Cada cuántos días»)."),200);
+          }
           if(propuestas.length===0){alert("No hay tareas de Golf pendientes según las frecuencias definidas para "+fechaProponerGolf+".");return;}
           const propOrdenadas=[...propuestas].sort((a,b)=>a.tarea.localeCompare(b.tarea,"es",{sensitivity:"base"}));
           setPreviewGolfProp(propOrdenadas.map(p=>({...p,incluir:false,abierta:false})));
@@ -29783,7 +29816,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.4";
+const BUILD_STAMP = "2026-12-28.5";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
