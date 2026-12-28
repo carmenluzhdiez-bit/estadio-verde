@@ -321,11 +321,45 @@ const motivoSinFrecEstacion = (f, fecha) => {
   const vacia = v===undefined||v===null||v===""||(typeof v==="object"&&!v.tipo&&!v.cadaDias);
   return vacia ? `sin frecuencia definida para ${nombreEst}` : `marcada «No aplica / según necesidad» en ${nombreEst}`;
 };
-const listarFrecSinEstacion = (elems, getFrecsDe, nombreZona, fecha) => {
+const diasDeValorEstacion = (v) => { if(v&&typeof v==="object") return Number(v.cadaDias)||null; return v?(frecToDiasGlobal(v)||null):null; };
+const listarFrecSinEstacion = (elems, getFrecsDe, nombreZona, fecha, zid) => {
   const out=[];
-  (elems||[]).forEach(e=>{ (getFrecsDe(e)||[]).forEach(f=>{ const m=motivoSinFrecEstacion(f,fecha); if(m) out.push(`${nombreZona} · ${e.nombre} — ${f.tarea}: ${m}`); }); });
+  (elems||[]).forEach(e=>{ (getFrecsDe(e)||[]).forEach(f=>{
+    const m=motivoSinFrecEstacion(f,fecha); if(!m) return;
+    const sug=["primavera","verano","otono","invierno"].map(k=>diasDeValorEstacion(f[k])).find(d=>d&&d>0)||"";
+    out.push({key:`${zid}_${e.id}_${f.id}`,zid,eid:e.id,isCustom:!!e.isCustom,frecId:f.id,zona:nombreZona,elemento:e.nombre,tarea:f.tarea,motivo:m,sugerido:sug});
+  }); });
   return out;
 };
+// Ventana que PREGUNTA directamente «cada cuántos días» para cada frecuencia por estación sin valor, y la guarda al tiro.
+function ModalFrecSinEstacion({ S, items, fecha, onGuardar, onCerrar }) {
+  const [vals,setVals]=React.useState(()=>Object.fromEntries(items.map(i=>[i.key,String(i.sugerido||"")])));
+  const [hechos,setHechos]=React.useState({});
+  const pend=items.filter(i=>!hechos[i.key]);
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.65)",zIndex:99999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onMouseDown={e=>{if(e.target===e.currentTarget)onCerrar();}}>
+      <div style={{background:"#10281a",border:"1px solid rgba(255,255,255,.18)",borderRadius:14,padding:18,maxWidth:640,width:"100%",maxHeight:"85vh",overflow:"auto",color:"#ede9e0"}}>
+        <div style={{fontSize:16,fontWeight:700,marginBottom:4}}>⚠️ Frecuencias sin valor para esta estación ({pend.length})</div>
+        <div style={{fontSize:12,color:"#c9d6cf",marginBottom:12}}>Estas tareas no se proponen el {fecha} porque su frecuencia «por estación» no tiene valor para la estación actual. Indica cada cuántos días se hacen y se guarda al tiro (queda fija, sin depender de la estación).</div>
+        {pend.length===0&&<div style={{fontSize:13,color:"#86efac",marginBottom:10}}>✅ Listo, no quedan frecuencias por corregir. Vuelve a presionar «Proponer del día».</div>}
+        {pend.map(it=>(
+          <div key={it.key} style={{border:"1px solid rgba(255,255,255,.1)",borderRadius:10,padding:"9px 12px",marginBottom:8}}>
+            <div style={{fontSize:13,fontWeight:600}}>{it.tarea}</div>
+            <div style={{fontSize:11,color:"#8aa89a",marginBottom:6}}>{it.zona} · {it.elemento} — {it.motivo}</div>
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+              <span style={{fontSize:12}}>Cada</span>
+              <input type="number" min="1" style={{...S.input,width:80}} value={vals[it.key]} onChange={e=>setVals(p=>({...p,[it.key]:e.target.value}))} placeholder="días"/>
+              <span style={{fontSize:12}}>días</span>
+              {it.sugerido?<span style={{fontSize:11,color:"#93c5fd"}}>(otra estación: {it.sugerido} d)</span>:null}
+              <button className="btn-p" style={{...S.btn,fontSize:12}} onClick={()=>{const n=Math.round(Number(vals[it.key]));if(!(n>=1)){alert("Escribe un número de días (1 o más).");return;}onGuardar(it,n);setHechos(p=>({...p,[it.key]:true}));}}>Guardar</button>
+            </div>
+          </div>
+        ))}
+        <div style={{display:"flex",justifyContent:"flex-end",marginTop:8}}><button className="btn-g" style={S.btn} onClick={onCerrar}>{pend.length?"Cerrar (corregir después)":"Cerrar"}</button></div>
+      </div>
+    </div>
+  );
+}
 const calcProximaFrecGlobal = (f, refFecha) => {
   const ref = new Date(refFecha+"T12:00:00");
   const prohibidosGlobal = (f.diasProhibidosGlobal||[]).map(Number);
@@ -7021,6 +7055,13 @@ function SimplificarFrecuenciasGeneral({ S, zonas, getAllElems, getZD, setElemFr
 }
 
 function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, getAllElems, MACROZONAS_BASE, tareas, setTareas, tareasZonaHoy=0, esJefa=false, esSupervisor=false, configSemanal={}, setConfigSemanal, puedeCrear=false, cierresTurno={}, onReabrirTurno, onCerrarTurno, getElemFrecs, setElemFrecs, setElemFrecsBulk, aplicaciones=[], setAplicaciones, stockFito, setStockFito, crearNotificacion, fechaInicial=null, onIrARegistrarAplicacion=()=>{}, setVista=()=>{} }) {
+  const [modalFrecEst, setModalFrecEst] = React.useState(null); // {items,fecha}: frecuencias por estación sin valor → se pregunta «cada cuántos días»
+  const guardarFrecSinEstacion = (it, n) => {
+    const zd = getZD(it.zid)||{};
+    const arr0 = it.isCustom ? ((zd.elementosCustom||[]).find(x=>x.id===it.eid)?.frecuencias||[]) : (zd.elementos?.[it.eid]?.frecuencias||[]);
+    const arr = Array.isArray(arr0)?arr0:Object.values(arr0||{});
+    setElemFrecs(it.zid, it.eid, it.isCustom, arr.map(f=>String(f.id)===String(it.frecId)?{...f,intervaloDias:String(n),proximaFechaManual:""}:f));
+  };
   const hoy = fechaLocal();
   const [fecha, setFecha] = React.useState(fechaInicial||hoy);
   const [tabProg, setTabProg] = React.useState("programa");
@@ -7372,15 +7413,15 @@ function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, g
     // No proponer tareas en domingo
     const diaSemana = new Date(fecha+"T12:00:00").getDay();
     if(diaSemana===0) return alert("⚠️ Es domingo. Las tareas no se programan automáticamente en domingo. Agrégalas manualmente si hay turno especial.");
-    // Aviso: frecuencias «por estación» sin valor en la estación de esta fecha (no se proponen hasta corregirlas)
+    // Pregunta directa: frecuencias «por estación» sin valor en la estación de esta fecha (no se proponen hasta corregirlas)
     {
       const sinEst=[];
       zonas.forEach(z=>{
         if(z.id===31||(z.nombre||"").toLowerCase().includes("golf")) return;
         const zd=getZD(z.id);
-        sinEst.push(...listarFrecSinEstacion(getAllElems(z.id), e=>e.isCustom?((zd.elementosCustom||[]).find(x=>x.id===e.id)?.frecuencias||[]):(zd.elementos?.[e.id]?.frecuencias||[]), zd.nombreCustom||z.nombre, fecha));
+        sinEst.push(...listarFrecSinEstacion(getAllElems(z.id), e=>e.isCustom?((zd.elementosCustom||[]).find(x=>x.id===e.id)?.frecuencias||[]):(zd.elementos?.[e.id]?.frecuencias||[]), zd.nombreCustom||z.nombre, fecha, z.id));
       });
-      if(sinEst.length) setTimeout(()=>alert(`⚠️ ${sinEst.length} frecuencia(s) por estación NO se están proponiendo en ${fecha}:\n\n`+sinEst.slice(0,12).join("\n")+(sinEst.length>12?`\n… y ${sinEst.length-12} más`:"")+"\n\nCorrígelas en Programar → Frecuencias (define «Cada cuántos días»)."),200);
+      if(sinEst.length) setModalFrecEst({items:sinEst,fecha});
     }
     if(propuestas.length===0) return alert("No hay tareas pendientes según las frecuencias definidas para esta fecha.\n\nRevisa que las macrozonas tengan 'Última realización' registrada en sus frecuencias.");
     setPreviewProp(propuestas);
@@ -7755,6 +7796,7 @@ function ProgramacionDiaria({ S, zonas, data, personal, bodegasData={}, getZD, g
             })()}
           </div>
 
+          {modalFrecEst&&<ModalFrecSinEstacion S={S} items={modalFrecEst.items} fecha={modalFrecEst.fecha} onGuardar={guardarFrecSinEstacion} onCerrar={()=>setModalFrecEst(null)}/>}
           {previewReprogramar&&(()=>{
             const destinoElegido = fechaReprogramar || diasHabiles(fecha,1);
             return (
@@ -18514,6 +18556,13 @@ function UltimosCortesGolf({ S, nombre, tareasProg, setTareasProg, esVivero=fals
 }
 
 function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, setTareasProg, rolLogueado, updateZona, addHistorial, onRegistroGuardado, crearNotificacion, initialSubTab, setVista, aplicaciones=[], setAplicaciones, incidenciasFito=[], setIncidenciasFito, onCierreSectorial, onNuevaAlerta, configSemanal={}, setConfigSemanal, getAllElems, getZD, setElemFrecs, setElemFrecsBulk, bodegasData, setBodegasData, cierresTurno={}, onReabrirTurno }) {
+  const [modalFrecEst, setModalFrecEst] = React.useState(null); // {items,fecha}: frecuencias por estación sin valor → se pregunta «cada cuántos días»
+  const guardarFrecSinEstacion = (it, n) => {
+    const zd = getZD(it.zid)||{};
+    const arr0 = it.isCustom ? ((zd.elementosCustom||[]).find(x=>x.id===it.eid)?.frecuencias||[]) : (zd.elementos?.[it.eid]?.frecuencias||[]);
+    const arr = Array.isArray(arr0)?arr0:Object.values(arr0||{});
+    setElemFrecs(it.zid, it.eid, it.isCustom, arr.map(f=>String(f.id)===String(it.frecId)?{...f,intervaloDias:String(n),proximaFechaManual:""}:f));
+  };
   const GOLF_ZONA_ID = 31; // ID macrozona Golf
   // Alinea el nombre de un elemento con el catálogo configurado en Macrozonas → zona Golf → Frecuencias,
   // para que las tareas creadas desde el Módulo Golf usen exactamente el mismo nombre que ahí (evita
@@ -20962,8 +21011,8 @@ function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, set
           const propuestasUnicas=propuestas.filter(pP=>vistasGolf.get(norm(pP.zona)+"|"+norm(pP.elemento)+"|"+norm(pP.tarea))===pP);
           propuestas.length=0; propuestasUnicas.forEach(pP=>propuestas.push(pP));
           {
-            const sinEstG=listarFrecSinEstacion(elems, e=>((zdatG.elementos?.[e.id]||(zdatG.elementosCustom||[]).find(x=>x.id===e.id))?.frecuencias||[]), nombreZona, fechaProponerGolf);
-            if(sinEstG.length) setTimeout(()=>alert(`⚠️ ${sinEstG.length} frecuencia(s) de Golf por estación NO se están proponiendo en ${fechaProponerGolf}:\n\n`+sinEstG.slice(0,12).join("\n")+(sinEstG.length>12?`\n… y ${sinEstG.length-12} más`:"")+"\n\nCorrígelas en Golf → Frecuencias (define «Cada cuántos días»)."),200);
+            const sinEstG=listarFrecSinEstacion(elems, e=>((zdatG.elementos?.[e.id]||(zdatG.elementosCustom||[]).find(x=>x.id===e.id))?.frecuencias||[]), nombreZona, fechaProponerGolf, GOLF_ZONA_ID);
+            if(sinEstG.length) setModalFrecEst({items:sinEstG,fecha:fechaProponerGolf});
           }
           if(propuestas.length===0){alert("No hay tareas de Golf pendientes según las frecuencias definidas para "+fechaProponerGolf+".");return;}
           const propOrdenadas=[...propuestas].sort((a,b)=>a.tarea.localeCompare(b.tarea,"es",{sensitivity:"base"}));
@@ -21024,6 +21073,7 @@ function PanelGolf({ S, golfData, setGolfData, personal, esJefa, tareasProg, set
             <div style={{fontFamily:"'Playfair Display',serif",fontSize:17,fontWeight:700,color:"#fbbf24"}}>⚙️ Programación de Golf</div>
             <div style={{display:"flex",gap:8,alignItems:"center"}}>
               <button className="btn-p" style={S.btn} onClick={proponerTareasGolf}>✨ Proponer para esta fecha</button>
+              {modalFrecEst&&<ModalFrecSinEstacion S={S} items={modalFrecEst.items} fecha={modalFrecEst.fecha} onGuardar={guardarFrecSinEstacion} onCerrar={()=>setModalFrecEst(null)}/>}
               <input type="date" value={fechaProponerGolf} onChange={e=>setFechaProponerGolf(e.target.value)} style={{...S.input,fontSize:12,padding:"6px 10px",width:"auto"}}/>
               {(esJefa||rolLogueado==="supervisor")&&<button onClick={async()=>{ const ok=await aplicarModoLluviaGolf({fecha:fechaProponerGolf,tareas:tareasProg,setTareas:setTareasProg,configSemanal,setConfigSemanal}); if(ok) setPreviewGolfProp(null); }} title={"Posponer por lluvia las tareas de Golf del "+fechaProponerGolf} style={{...S.btn,fontSize:12,background:"rgba(96,165,250,0.12)",color:"#93c5fd",border:"1px solid rgba(96,165,250,0.3)"}}>🌧️ Modo lluvia</button>}
             </div>
@@ -29816,7 +29866,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.5";
+const BUILD_STAMP = "2026-12-28.6";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
