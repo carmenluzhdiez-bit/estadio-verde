@@ -452,7 +452,10 @@ const brutoCompra = (c) => Number(c?.totalBrutoDoc||c?.totalBruto||c?.totalNeto|
 // Si la boleta se ingresó por el líquido acordado (liquidoDoc), se usa ese valor exacto (sin diferencias de $1 por redondeo).
 // Honorarios: el monto mostrado es lo efectivamente PAGADO. Modo «bruto» → se pagó el bruto de la boleta; modo «líquido» → se pagó el líquido.
 // Compras antiguas sin modo guardado conservan el criterio anterior (se paga el líquido).
-const montoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && c?.montoModo!=="bruto") ? liquidoCompra(c) : brutoCompra(c);
+const montoInformado = (c) => (c?.tipoDoc==="Boleta de Honorarios" && c?.montoModo!=="bruto") ? liquidoCompra(c) : brutoCompra(c);
+// Documentos RECHAZADOS o ANULADOS: se informan (con su monto original), pero NO suman en gastos, totales, resúmenes ni rendiciones.
+const esAnuladaC = (c) => ["rechazada","anulada"].includes(c?.estado);
+const montoCompra = (c) => esAnuladaC(c) ? 0 : montoInformado(c);
 const liquidoCompra = (c) => (c?.tipoDoc==="Boleta de Honorarios" && Number(c?.liquidoDoc)>0) ? Number(c.liquidoDoc) : brutoCompra(c) - retencionHonorarios(c?.tipoDoc, brutoCompra(c));
 const CAUSAS_NO_PUDO = [
   {k:"lluvia",   icon:"🌧️", label:"Lluvia / clima",                pref:"No se pudo — Lluvia"},
@@ -13786,7 +13789,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
     // Verificar duplicado — solo mismo tipoDoc + mismo N° + mismo RUT
     if(!editId && form.nDocumento.trim() && form.rut.trim()) {
       const duplicado = compras.find(c=>
-        c.estado!=="rechazada" && // una boleta/factura RECHAZADA (anulada) no cuenta como duplicado: se emite otra con el mismo detalle
+        !esAnuladaC(c) && // una boleta/factura RECHAZADA o ANULADA no cuenta como duplicado: se emite otra con el mismo detalle
         c.nDocumento?.trim()===form.nDocumento.trim() &&
         c.tipoDoc===form.tipoDoc &&
         c.rut?.trim()===form.rut.trim()
@@ -13859,7 +13862,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
     const items = compras.filter(c=>seleccionadas.includes(c.id));
     const total = items.reduce((a,c)=>a+(c.tipoDoc==="Nota de Crédito"?-1:1)*montoCompra(c),0);
     const nueva = {id:Date.now(),fecha:rendForm.fecha,obs:rendForm.obs,items:seleccionadas,total,estado:"presentada",reembolso:false,montoReembolso:0,fechaReembolso:"",nTransReembolso:""};
-    set({compras:compras.map(compraC=>seleccionadas.includes(compraC.id)?{...compraC,estado:"en_rendicion"}:compraC),rendiciones:[nueva,...rendiciones]});
+    set({compras:compras.map(compraC=>seleccionadas.includes(compraC.id)?(esAnuladaC(compraC)?compraC:{...compraC,estado:"en_rendicion"}):compraC),rendiciones:[nueva,...rendiciones]});
     setSeleccionadas([]); setRendForm({fecha:hoy.toISOString().slice(0,10),obs:""}); setShowRendForm(false);
   };
 
@@ -13872,7 +13875,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
     const quedaAlgunaPendiente = rendicionesActualizadas.some(r=>!r.reembolso);
     set({
       rendiciones: rendicionesActualizadas,
-      compras:compras.map(compraC=>rendiciones.find(r=>r.id===rendId)?.items?.includes(compraC.id)?{...compraC,estado:"rendida"}:compraC),
+      compras:compras.map(compraC=>rendiciones.find(r=>r.id===rendId)?.items?.includes(compraC.id)?(esAnuladaC(compraC)?compraC:{...compraC,estado:"rendida"}):compraC),
       ...(!quedaAlgunaPendiente ? { saldoAnterior: fondo, periodoAnterior: reembolsoForm.fecha } : {}),
     });
     setReembolsoForm({fecha:hoy.toISOString().slice(0,10),monto:"",banco:"",nTransferencia:"",obs:""});
@@ -13904,7 +13907,8 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
       const items = c.items||[{descripcion:c.descripcion,cantidad:c.cantidad||1,unidad:c.unidad||"unidad",totalNeto:c.totalNeto||0,iva:c.iva||0,totalBruto:c.totalBruto||0}];
       const esNC = c.tipoDoc==="Nota de Crédito";
       const esSinIvaDoc = ["Boleta","Boleta de Honorarios","Nota de Crédito"].includes(c.tipoDoc);
-      const totalDoc = montoCompra(c);
+      const anuladaC = esAnuladaC(c);
+      const totalDoc = montoInformado(c);
       const notasVinc = compras.filter(np=>np.facturaId===c.id);
       const notasHtml = notasVinc.length>0?`<tr><td colspan="8" style="padding:3px 8px 3px 24px;font-size:10px;color:#777;background:#fffde7;border:1px solid #e0e0e0"><em>NP vinculadas: ${notasVinc.map(np=>"NP "+np.nDocumento+" ("+np.fecha+")").join(", ")}</em></td></tr>`:"";
       return `<tr>
@@ -13914,7 +13918,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${items.map(it=>it.descripcion+(it.categoria?" ("+it.categoria+")":"")).join("<br>")}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px;text-align:right">${esSinIvaDoc?"":(esNC?"-":"")+"$"+items.reduce((a,it)=>a+Number(it.totalNeto||0),0).toLocaleString("es-CL")}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px;text-align:right">${esSinIvaDoc?"":(esNC?"-":"")+"$"+items.reduce((a,it)=>a+Number(it.iva||0),0).toLocaleString("es-CL")}</td>
-        <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px;text-align:right;font-weight:bold;color:${esNC?"#c62828":"inherit"}">${esNC?"-":""}$${totalDoc.toLocaleString("es-CL")}</td>
+        <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px;text-align:right;font-weight:bold;color:${esNC?"#c62828":"inherit"}">${anuladaC?`<span style="text-decoration:line-through;color:#999">$${totalDoc.toLocaleString("es-CL")}</span><br><span style="font-size:9px;color:#c62828">${c.estado==="anulada"?"ANULADA":"RECHAZADA"} · no suma</span>`:`${esNC?"-":""}$${totalDoc.toLocaleString("es-CL")}`}</td>
         <td style="padding:5px 8px;border:1px solid #e0e0e0;font-size:11px">${c.cuenta||"—"}</td>
       </tr>${notasHtml}`;
     }).join("");
@@ -14034,6 +14038,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
     en_rendicion:   {color:"#a78bfa",bg:"rgba(167,139,250,0.1)",  label:"📤 En rendición"},
     rendida:        {color:"#22c55e",bg:"rgba(34,197,94,0.1)",    label:"✅ Rendida"},
     rechazada:      {color:"#ef4444",bg:"rgba(239,68,68,0.1)",    label:"❌ Rechazada"},
+    anulada:        {color:"#ef4444",bg:"rgba(239,68,68,0.1)",    label:"🚫 Anulada"},
   };
 
   const [mostrarFacturadas, setMostrarFacturadas] = React.useState(false);
@@ -14764,7 +14769,8 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                     <option value="pagada_efectivo">💵 Pagada (efectivo/débito)</option>
                     <option value="nota_credito">📝 Nota de crédito</option>
                     <option value="rendida">✅ Rendida</option>
-                    <option value="rechazada">❌ Rechazada</option>
+                    <option value="rechazada">❌ Rechazada (no suma)</option>
+                    <option value="anulada">🚫 Anulada (no suma)</option>
                   </select>
                 </div>
                 <div><label style={labelSt}>Observaciones</label><input style={S.input} value={form.obs} onChange={e=>setForm(p=>({...p,obs:e.target.value}))}/></div>
@@ -14821,8 +14827,8 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                   ? {color:"#94a3b8",bg:"rgba(148,163,184,0.1)",label:"⏳ Pendiente de facturar"}
                   : (ESTADO_C[c.estado]||ESTADO_C.pendiente);
                 const sel=seleccionadas.includes(c.id);
-                const selectable=esDocPagable&&["pendiente","pagada","pagada_efectivo"].includes(c.estado);
-                const totalDoc = montoCompra(c);
+                const selectable=esDocPagable&&["pendiente","pagada","pagada_efectivo","rechazada","anulada"].includes(c.estado);
+                const totalDoc = montoInformado(c);
                 const items = c.items||[{descripcion:c.descripcion,cantidad:c.cantidad,unidad:c.unidad}];
                 return (
                   <div key={c.id} style={{...S.card,padding:14,borderLeft:`3px solid ${sel?"#a78bfa":est.color}40`,background:sel?"rgba(167,139,250,0.06)":"transparent"}}>
@@ -14864,7 +14870,7 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                         </div>
                       </div>
                       <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:5,flexShrink:0}}>
-                        <span style={{fontFamily:"'Playfair Display',serif",fontSize:16,fontWeight:700,color:"#93c5fd"}}>${totalDoc.toLocaleString("es-CL")}</span>
+                        <span style={{fontFamily:"'Playfair Display',serif",fontSize:16,fontWeight:700,color:esAnuladaC(c)?"#9ca3af":"#93c5fd",textDecoration:esAnuladaC(c)?"line-through":"none"}}>${totalDoc.toLocaleString("es-CL")}</span>{esAnuladaC(c)&&<span style={{display:"block",fontSize:10,color:"#f87171"}}>{c.estado==="anulada"?"Anulada":"Rechazada"} · no suma</span>}
                         <div style={{display:"flex",gap:5,flexWrap:"wrap",justifyContent:"flex-end"}}>
                           {esDocPagable&&c.estado==="pendiente"&&<>
                             <button style={{...S.btn,fontSize:10,padding:"3px 8px",background:"rgba(59,130,246,0.15)",color:"#93c5fd",border:"1px solid rgba(59,130,246,0.3)"}} onClick={()=>marcarPagada(c.id,"transferencia")}>💳 Trans.</button>
@@ -29774,7 +29780,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.2";
+const BUILD_STAMP = "2026-12-28.3";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
