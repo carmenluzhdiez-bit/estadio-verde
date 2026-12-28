@@ -13779,17 +13779,21 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
   const guardar = () => {
     if(!form.proveedor.trim()||!form.cuenta||!form.items[0].descripcion.trim()) {
       console.log("GUARDAR BLOQUEADO: falta proveedor, cuenta o descripción", {proveedor:form.proveedor, cuenta:form.cuenta, desc:form.items[0]?.descripcion});
+      const faltan=[!form.proveedor.trim()&&"Proveedor",!form.cuenta&&"Cuenta a imputar",!form.items[0].descripcion.trim()&&"Descripción del ítem 1"].filter(Boolean);
+      alert("No se puede guardar todavía. Falta completar: "+faltan.join(", ")+".");
       return;
     }
     // Verificar duplicado — solo mismo tipoDoc + mismo N° + mismo RUT
     if(!editId && form.nDocumento.trim() && form.rut.trim()) {
       const duplicado = compras.find(c=>
+        c.estado!=="rechazada" && // una boleta/factura RECHAZADA (anulada) no cuenta como duplicado: se emite otra con el mismo detalle
         c.nDocumento?.trim()===form.nDocumento.trim() &&
         c.tipoDoc===form.tipoDoc &&
         c.rut?.trim()===form.rut.trim()
       );
       if(duplicado) {
         setAlertaDuplicado(`⚠️ Ya existe una ${duplicado.tipoDoc} N° ${duplicado.nDocumento} de ${duplicado.proveedor} ingresada el ${duplicado.fecha}. ¿Deseas guardar igual?`);
+        alert(`Ya existe una ${duplicado.tipoDoc} N° ${duplicado.nDocumento} de ${duplicado.proveedor} (${duplicado.fecha}). Baja al final del formulario para confirmar si quieres guardarla igual.`);
         return;
       }
     }
@@ -29770,7 +29774,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.1";
+const BUILD_STAMP = "2026-12-28.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
