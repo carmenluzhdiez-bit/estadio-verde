@@ -292,17 +292,20 @@ const estacionDeFecha = (fechaStr) => {
 // Regla general: si la fecha calculada cae domingo, se corre al sábado anterior (no se
 // pospone al lunes) — aplica a cualquier tarea con frecuencia, en cualquier macrozona.
 // Si la fecha natural (última vez + intervalo) cae en día prohibido o domingo, se usa el día permitido
-// más cercano HACIA ATRÁS (nunca antes del día siguiente a la última vez); si no hay, se avanza.
+// más cercano a esa fecha (hacia atrás o hacia adelante; si empatan, el anterior; nunca antes del día siguiente a la última vez).
 // No aplica a fechas puestas a mano (proximaFechaManual).
 const ajustarProximaPorProhibidos = (proxima, f) => {
   const proh=(f.diasProhibidosGlobal||[]).map(Number);
   const malo=d=>d.getDay()===0||proh.includes(d.getDay());
   if(!malo(proxima)) return proxima;
   const minT = f.ultimaVez ? new Date(f.ultimaVez+"T12:00:00").getTime()+86400000 : -Infinity;
-  for(let i=1;i<=6;i++){ const c=new Date(proxima.getTime()-i*86400000); if(c.getTime()<minT) break; if(!malo(c)) return c; }
-  let c=new Date(proxima.getTime());
-  for(let i=0;i<8;i++){ if(!malo(c)) return c; c=new Date(c.getTime()+86400000); }
-  return proxima;
+  // Día permitido MÁS CERCANO a la fecha ideal (hacia atrás o hacia adelante); si empatan, el anterior.
+  let atras=null, di=Infinity, adelante=null, dj=Infinity;
+  for(let i=1;i<=7;i++){ const c=new Date(proxima.getTime()-i*86400000); if(c.getTime()<minT) break; if(!malo(c)){ atras=c; di=i; break; } }
+  for(let j=1;j<=8;j++){ const c=new Date(proxima.getTime()+j*86400000); if(!malo(c)){ adelante=c; dj=j; break; } }
+  if(atras && di<=dj) return atras;
+  if(adelante) return adelante;
+  return atras || proxima;
 };
 const calcProximaFrecGlobal = (f, refFecha) => {
   const ref = new Date(refFecha+"T12:00:00");
@@ -29780,7 +29783,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.3";
+const BUILD_STAMP = "2026-12-28.4";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
