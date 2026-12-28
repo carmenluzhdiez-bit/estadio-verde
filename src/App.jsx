@@ -29866,7 +29866,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.6";
+const BUILD_STAMP = "2026-12-28.7";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30619,46 +30619,58 @@ export default function App() {
       return next;
     });
   },[tareasProg,progReady,esJefa,soloLectura]);
-  // ── Pendientes SIN frecuencia (puestas a mano) de días anteriores: pasan solas al día de hoy (o lunes si hoy es domingo),
-  // con el mismo responsable. La original queda como «trasladada» y no cuenta como pendiente. Solo Jefa/Programador;
-  // solo últimos 14 días; las tareas con frecuencia se reprograman por su ciclo y no se tocan aquí. ──
+  // ── Tareas NO HECHAS (pendiente / en curso / por designar, con o sin frecuencia): pasan solas como PENDIENTES al siguiente día hábil,
+  // con el mismo responsable. La original queda «trasladada» y no cuenta como pendiente. Las de HOY pasan cuando el turno de ese trabajador
+  // se cierra; las de días anteriores, al abrir la app. Solo Jefa/Programador; últimos 14 días. Las «No se pudo» van en el efecto siguiente. ──
   useEffect(()=>{
     if(!progReady || !esJefa || soloLectura) return;
     const hoyC = fechaLocal();
     const nA=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
     const sumar=(f,n)=>new Date(new Date(f+"T12:00:00").getTime()+n*86400000).toISOString().slice(0,10);
-    const destino = new Date(hoyC+"T12:00:00").getDay()===0 ? sumar(hoyC,1) : hoyC;
+    const hoyHab = new Date(hoyC+"T12:00:00").getDay()===0 ? sumar(hoyC,1) : hoyC;
     const limite = sumar(hoyC,-14);
     const pendEst=["pendiente","por_designar","en_curso"];
-    const yaCopiadas=new Set();
-    Object.values(tareasProg).forEach(arr=>nA(arr).forEach(t=>{ if(t&&t.origenTareaId) yaCopiadas.add(String(t.origenTareaId)); }));
+    const claveT=t=>[t.zona,t.elemento,t.tarea,t.responsable||""].join("_");
+    const yaCopiadas=new Set(); const hechas={};
+    Object.entries(tareasProg).forEach(([d,arr])=>nA(arr).forEach(t=>{
+      if(!t) return;
+      if(t.origenTareaId) yaCopiadas.add(String(t.origenTareaId));
+      if(normalizarEstado(t.estado)==="hecha" && !t.trasladadaA){ const k=claveT(t); if(!hechas[k]||d>hechas[k]) hechas[k]=d; }
+    }));
     const cands=[];
     Object.keys(tareasProg).forEach(d=>{
-      if(d>=hoyC||d<limite) return;
+      if(d>hoyC||d<limite) return;
       nA(tareasProg[d]).forEach(t=>{
-        if(!t||t.trasladadaA||t.origenFrecId||t.esDiario||t.emergente) return;
+        if(!t||t.trasladadaA||t.esDiario) return;
         if(!pendEst.includes(normalizarEstado(t.estado))) return;
         if(yaCopiadas.has(String(t.id))) return;
+        if(hechas[claveT(t)] && hechas[claveT(t)]>=d) return; // ya se hizo ese día o después
+        if(d===hoyC){
+          const pn=((t.responsable||"").split(" ")[0]||"").toLowerCase();
+          if(!pn || !(cierresTurno && cierresTurno[`${d}_${pn}`])) return; // el turno de hoy sigue abierto: lo pendiente es normal
+        }
         cands.push({d,id:t.id});
       });
     });
     if(!cands.length) return;
-    const clave=t=>[t.zona,t.elemento,t.tarea,t.responsable||""].join("_");
     setTareasProg(prev=>{
       const next={...prev};
       cands.forEach(c=>{
         const arrO=nA(next[c.d]); const t=arrO.find(x=>x&&String(x.id)===String(c.id)); if(!t) return;
+        let destino=diasHabiles(c.d,1);
+        if(destino<hoyHab) destino=hoyHab;
+        if(destino<=c.d) destino=diasHabiles(c.d,1);
         const dest=nA(next[destino]);
-        const dup=dest.some(x=>x&&clave(x)===clave(t));
+        const dup=dest.some(x=>x&&claveT(x)===claveT(t)&&!["hecha","completada","no_pudo"].includes(normalizarEstado(x.estado)));
         next[c.d]=arrO.map(x=>x&&String(x.id)===String(c.id)?{...x,trasladadaA:destino}:x);
         if(!dup){
-          next[destino]=[...dest,{...t,id:Date.now()+Math.random(),fecha:destino,estado:"pendiente",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
+          next[destino]=[...dest,{...t,id:Date.now()+Math.random(),fecha:destino,estado:t.responsable?"pendiente":"por_designar",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
             notas:((t.notas?t.notas+" | ":"")+"Pasó automáticamente desde "+c.d).slice(0,400)}];
         }
       });
       return next;
     });
-  },[tareasProg,progReady,esJefa,soloLectura]);
+  },[tareasProg,progReady,esJefa,soloLectura,cierresTurno]);
   // ── Reparación de traslados CRUZADOS: la tarea del día A está «trasladada al B» y su copia en B está «trasladada al A» (ida y vuelta),
   // por lo que quedaba bloqueada sin poder editarse ni deshacerse. Se limpia la marca de la copia del día posterior (la vigente). ──
   useEffect(()=>{
