@@ -13134,7 +13134,7 @@ const BODEGAS_DEF = [
   },
   { id:"b02", nombre:"Materiales de Riego", icono:"💧", color:"#60a5fa",
     descripcion:"Tuberías, aspersores, goteros, accesorios riego",
-    categorias:["Accesorio","Aspersor/Gotero","Cable/Sensor","Controlador","Otro","Tubería","Válvula"],
+    categorias:["Accesorio","Aspersor/Gotero","Boquilla","Cable/Sensor","Controlador","Otro","Tubería","Válvula"],
     tareasTipo:["Inventario","Orden y limpieza","Revisión stock","Recepción material"],
   },
   { id:"b03", nombre:"Materiales y Herramientas", icono:"🔧", color:"#f59e0b",
@@ -29770,7 +29770,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-21.6";
+const BUILD_STAMP = "2026-12-28.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
