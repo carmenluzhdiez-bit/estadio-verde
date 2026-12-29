@@ -13338,6 +13338,20 @@ const equiposDeBodega = (bodegasData, bodId) => ((bodegasData?.[bodId]?.items)||
 });
 const nombresDeBodega = (bodegasData, bodId) => [...new Set(((bodegasData?.[bodId]?.items)||[]).map(i=>i.nombre).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"es",{sensitivity:"base"}));
 
+// Inventario: busca un ítem YA EXISTENTE en cualquier bodega por nombre (sin importar mayúsculas, tildes ni espacios repetidos).
+const normNombreInv = (x) => String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim().toLowerCase();
+const todosItemsBodega = (bodegasData) => {
+  const out=[];
+  Object.entries(bodegasData||{}).forEach(([bid,b])=>((b&&b.items)||[]).forEach(i=>{ if(i&&i.nombre) out.push({bodId:bid,nombre:i.nombre,categoria:i.categoria||"",unidad:i.unidad||""}); }));
+  return out;
+};
+const buscarItemInventario = (bodegasData, texto, bodPreferida) => {
+  const n=normNombreInv(texto); if(!n) return null;
+  const coinc=todosItemsBodega(bodegasData).filter(i=>normNombreInv(i.nombre)===n);
+  if(!coinc.length) return null;
+  return {item:coinc.find(i=>i.bodId===bodPreferida)||coinc[0], variasBodegas:new Set(coinc.map(i=>i.bodId)).size>1};
+};
+
 function BodegaSelector({ items, compra, onConfirm, onCancel, S, bodegasData={} }) {
   const [asignaciones, setAsignaciones] = React.useState(
     items.map(it=>it.bodegaDestino||"")
@@ -14711,15 +14725,23 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
                     </div>
                     <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:8,marginBottom:8}}>
                       <div><label style={labelSt}>Descripción</label>
-                        <input style={S.input} list={item.bodegaDestino?`compra-items-${item.bodegaDestino}-${idx}`:undefined} placeholder="Nombre del producto" value={item.descripcion} onChange={e=>updateItem(idx,{descripcion:e.target.value})}/>
-                        {item.bodegaDestino&&(
-                          <datalist id={`compra-items-${item.bodegaDestino}-${idx}`}>
-                            {nombresDeBodega(bodegasData,item.bodegaDestino).map(n=><option key={n} value={n}/>)}
-                          </datalist>
-                        )}
-                        {item.bodegaDestino&&item.descripcion.trim()&&nombresDeBodega(bodegasData,item.bodegaDestino).some(n=>n.toLowerCase()===item.descripcion.trim().toLowerCase())&&(
-                          <div style={{fontSize:10,color:"#86efac",marginTop:3}}>✓ Ya existe en {BODEGAS_DEF.find(b=>b.id===item.bodegaDestino)?.nombre} — esta compra suma stock a ese ítem, no crea uno nuevo.</div>
-                        )}
+                        <input style={S.input} list={`compra-items-all-${idx}`} placeholder="Nombre del producto (elige uno existente para sumar stock)" value={item.descripcion} onChange={e=>updateItem(idx,{descripcion:e.target.value})}
+                          onBlur={()=>{
+                            // Si ya existe en el inventario, se usa EXACTAMENTE su nombre (para que el stock sume al mismo ítem) y se completa bodega y categoría.
+                            const m=buscarItemInventario(bodegasData,item.descripcion,item.bodegaDestino); if(!m) return;
+                            const patch={};
+                            if(item.descripcion!==m.item.nombre) patch.descripcion=m.item.nombre;
+                            if(!item.bodegaDestino && !m.variasBodegas){ patch.bodegaDestino=m.item.bodId; if(m.item.categoria&&!item.categoriaBodega) patch.categoriaBodega=m.item.categoria; if(m.item.unidad&&(!item.unidad||item.unidad==="unidad")) patch.unidad=m.item.unidad; }
+                            if(Object.keys(patch).length) updateItem(idx,patch);
+                          }}/>
+                        <datalist id={`compra-items-all-${idx}`}>
+                          {todosItemsBodega(bodegasData).filter(i=>!item.bodegaDestino||i.bodId===item.bodegaDestino).map((i,k)=><option key={i.bodId+"_"+i.nombre+"_"+k} value={i.nombre} label={BODEGAS_DEF.find(b=>b.id===i.bodId)?.nombre||""}/>)}
+                        </datalist>
+                        {item.descripcion.trim()&&(()=>{
+                          const m=buscarItemInventario(bodegasData,item.descripcion,item.bodegaDestino);
+                          if(!m) return item.bodegaDestino?<div style={{fontSize:10,color:"#fbbf24",marginTop:3}}>🆕 No existe en el inventario con ese nombre: se creará un ítem nuevo.</div>:null;
+                          return <div style={{fontSize:10,color:"#86efac",marginTop:3}}>✓ Ya existe en {BODEGAS_DEF.find(b=>b.id===m.item.bodId)?.nombre||"inventario"} como «{m.item.nombre}» — esta compra suma stock a ese ítem, no crea uno nuevo.</div>;
+                        })()}
                       </div>
                       <div><label style={labelSt}>Categoría</label>
                         <select style={S.input} value={item.categoria||""} onChange={e=>updateItem(idx,{categoria:e.target.value})}>
@@ -29866,7 +29888,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-28.7";
+const BUILD_STAMP = "2026-12-29.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
