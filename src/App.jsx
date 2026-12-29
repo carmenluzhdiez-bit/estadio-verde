@@ -13837,9 +13837,11 @@ function PanelCompras({ S, comprasData, setComprasData, personal, esJefa, data={
   };
   const totalesDocItems = (items, modo) => {
     const totalNeto  = items.reduce((a,it)=>a+Number(it.totalNeto||0),0);
-    const ivaTotal   = items.reduce((a,it)=>a+Number(it.iva||0),0);
     const liq = esLiqHon(modo);
-    const totalBruto = liq ? Math.round(totalNeto/(1-RETENCION_HONORARIOS)) : items.reduce((a,it)=>a+Number(it.totalBruto||0),0);
+    // El IVA de una factura se calcula sobre el NETO TOTAL afecto (no sumando el IVA redondeado de cada línea, que acumula diferencias de pesos).
+    const netoAfecto = items.reduce((a,it)=>a+(Number(it.iva||0)>0?Number(it.totalNeto||0):0),0);
+    const ivaTotal   = Math.round(netoAfecto*0.19);
+    const totalBruto = liq ? Math.round(totalNeto/(1-RETENCION_HONORARIOS)) : (totalNeto+ivaTotal);
     return {totalNetoDoc:totalNeto||"", ivaDoc:ivaTotal||"", totalBrutoDoc:totalBruto||"", liquidoDoc: liq ? (totalNeto||"") : ""};
   };
   const cambiarModoMonto = (modo) => setForm(p=>{
@@ -29888,7 +29890,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-29.1";
+const BUILD_STAMP = "2026-12-29.2";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
