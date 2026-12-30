@@ -29897,7 +29897,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-30.1";
+const BUILD_STAMP = "2026-12-30.3";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30695,13 +30695,47 @@ export default function App() {
         const dup=dest.some(x=>x&&claveT(x)===claveT(t)&&!["hecha","completada","no_pudo"].includes(normalizarEstado(x.estado)));
         next[c.d]=arrO.map(x=>x&&String(x.id)===String(c.id)?{...x,trasladadaA:destino}:x);
         if(!dup){
-          next[destino]=[...dest,{...t,id:Date.now()+Math.random(),fecha:destino,estado:t.responsable?"pendiente":"por_designar",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
+          // id DETERMINISTA: si dos sesiones (otra pestaña/equipo de Jefa o Programador) hacen el traslado a la vez, escriben el mismo registro y no se duplica.
+          next[destino]=[...dest,{...t,id:"auto_"+String(t.id).replace(/[.#$\[\]\/]/g,"_")+"_"+destino,fecha:destino,estado:t.responsable?"pendiente":"por_designar",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
             notas:((t.notas?t.notas+" | ":"")+"Pasó automáticamente desde "+c.d).slice(0,400)}];
         }
       });
       return next;
     });
   },[tareasProg,progReady,esJefa,soloLectura,cierresTurno]);
+  // ── Limpieza de DUPLICADOS de traslados: la misma tarea (zona+elemento+tarea+responsable) llegó dos veces al mismo día desde el mismo día de origen,
+  // aún pendiente y sin avance — típico cuando el traslado automático y la reprogramación manual («No se pudo sin resolver») actuaron a la vez.
+  // Se conserva la copia hecha a mano (tu decisión) o, si todas son automáticas, una sola; se elimina solo la copia AUTOMÁTICA repetida. ──
+  useEffect(()=>{
+    if(!progReady || !esJefa || soloLectura) return;
+    const nA=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+    const hoyC=fechaLocal();
+    const sumar=(f,n)=>new Date(new Date(f+"T12:00:00").getTime()+n*86400000).toISOString().slice(0,10);
+    const limite=sumar(hoyC,-3);
+    const borrar=[]; // {d,id}
+    Object.keys(tareasProg).forEach(d=>{
+      if(d<limite) return;
+      const grupos=new Map();
+      nA(tareasProg[d]).forEach(t=>{
+        if(!t||!t.movidoDesde||t.trasladadaA) return;
+        if(!["pendiente","por_designar"].includes(normalizarEstado(t.estado))) return;
+        const k=[t.zona,t.elemento,t.tarea,t.responsable||"",t.movidoDesde].join("_");
+        if(!grupos.has(k)) grupos.set(k,[]); grupos.get(k).push(t);
+      });
+      grupos.forEach(arr=>{
+        if(arr.length<2) return;
+        const conservar=arr.find(x=>!x.trasladoAutomatico)||arr[0];
+        arr.forEach(x=>{ if(x!==conservar && x.trasladoAutomatico) borrar.push({d,id:x.id}); });
+      });
+    });
+    if(!borrar.length) return;
+    setTareasProg(prev=>{
+      const next={...prev};
+      borrar.forEach(b=>{ next[b.d]=nA(next[b.d]).filter(x=>!(x&&String(x.id)===String(b.id))); });
+      return next;
+    });
+  },[tareasProg,progReady,esJefa,soloLectura]);
+
   // ── Reparación de traslados CRUZADOS: la tarea del día A está «trasladada al B» y su copia en B está «trasladada al A» (ida y vuelta),
   // por lo que quedaba bloqueada sin poder editarse ni deshacerse. Se limpia la marca de la copia del día posterior (la vigente). ──
   useEffect(()=>{
@@ -30765,7 +30799,7 @@ export default function App() {
         const dup=dest.some(x=>x&&claveT(x)===claveT(t)&&!["hecha","completada","no_pudo"].includes(normalizarEstado(x.estado)));
         next[c.d]=arrO.map(x=>x&&String(x.id)===String(c.id)?{...x,trasladadaA:destino}:x);
         if(!dup){
-          const copia={...t,id:Date.now()+Math.random(),fecha:destino,estado:t.responsable?"pendiente":"por_designar",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
+          const copia={...t,id:"auto_"+String(t.id).replace(/[.#$\[\]\/]/g,"_")+"_"+destino,fecha:destino,estado:t.responsable?"pendiente":"por_designar",movidoDesde:c.d,origenTareaId:t.id,trasladoAutomatico:true,
             notas:((t.notas?t.notas+" | ":"")+"No se pudo el "+c.d+(t.notaWorker?" — "+t.notaWorker:"")).slice(0,400)};
           delete copia.trasladadaA; copia.notaWorker=""; copia.causaNoPudo="";
           next[destino]=[...dest,copia];
