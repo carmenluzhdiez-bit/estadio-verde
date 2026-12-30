@@ -921,6 +921,13 @@ const avisoTurnosSinCerrar = (lista) => {
 
 const aplicarCambioFrecuencia = (tareaVieja, patch, getElemFrecs, setElemFrecs) => {
   if(!tareaVieja || !patch || patch.estado===undefined) return patch;
+  // Tarea sin origen (emergente, agregada a mano por la Jefa/supervisor, etc.): si su zona + elemento + nombre coinciden con una frecuencia
+  // del elemento, se vincula sola. Así «última vez» y la próxima fecha se actualizan igual que en una tarea programada.
+  let _inf = null;
+  if((!tareaVieja.origenZid || !tareaVieja.origenFrecId) && tareaVieja.zona && tareaVieja.elemento && tareaVieja.tarea && typeof window!=="undefined" && window.__inferirOrigenFrec){
+    try{ _inf = window.__inferirOrigenFrec(tareaVieja); }catch(e){ _inf=null; }
+    if(_inf){ tareaVieja = {...tareaVieja, ..._inf}; patch = {...patch, ..._inf}; }
+  }
   if(!tareaVieja.origenZid || !tareaVieja.origenFrecId || !getElemFrecs || !setElemFrecs) return patch;
   const estViejo = normalizarEstado(tareaVieja.estado);
   const estNuevo = normalizarEstado(patch.estado);
@@ -29890,7 +29897,7 @@ const instalarDescargaInformes = () => {
 };
 
 const normKeyTarea = (z,e,t)=>[z,e,t].map(x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ")).join("_");
-const BUILD_STAMP = "2026-12-29.2";
+const BUILD_STAMP = "2026-12-30.1";
 // ── Turnos cerrados: aviso al agregar/asignar tareas y detección de tareas «agregadas después del cierre» ──
 const claveCierre = (fecha, nombre) => `${fecha}_${(nombre||"").split(" ")[0].toLowerCase()}`;
 const tareasTrasCierre = (listaTareas, cierre) => {
@@ -30917,19 +30924,27 @@ export default function App() {
 
   // Tarea emergente con elemento: si ese elemento tiene una frecuencia con la misma tarea, se vincula y se actualiza
   // «última vez» / próxima fecha igual que una tarea programada.
+  // Busca la frecuencia del elemento cuya tarea coincide (mismas palabras, sin tildes ni mayúsculas) con la tarea dada.
+  const inferirOrigenFrec = (t) => {
+    if(!t||!t.zona||!t.elemento||!t.tarea) return null;
+    const z = zonasConCust.find(x=>x.nombre===t.zona) || MACROZONAS_BASE.find(x=>x.nombre===t.zona);
+    if(!z) return null;
+    const el = getAllElems(z.id).find(e=>e.nombre===t.elemento);
+    if(!el) return null;
+    const stop=new Set(["de","del","la","el","los","las","y","en","a"]);
+    const tok=v=>(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w&&!stop.has(w)).join(" ");
+    const tt=tok(String(t.tarea).replace("⛳ ",""));
+    const fr = getElemFrecs(z.id, el.id, el.tipo, el.isCustom).find(f=>tok(f.tarea)===tt);
+    if(!fr) return null;
+    return {origenZid:String(z.id),origenEid:el.id,origenFrecId:fr.id,origenEsCustom:!!el.isCustom};
+  };
+  if(typeof window!=="undefined") window.__inferirOrigenFrec = inferirOrigenFrec; // lo usa aplicarCambioFrecuencia
   const vincularEmergenteFrec = (t) => {
     try{
       if(!t||!t.emergente||!t.elemento) return t;
-      const z = zonasConCust.find(x=>x.nombre===t.zona) || MACROZONAS_BASE.find(x=>x.nombre===t.zona);
-      if(!z) return t;
-      const el = getAllElems(z.id).find(e=>e.nombre===t.elemento);
-      if(!el) return t;
-      const stop=new Set(["de","del","la","el","los","las","y","en","a"]);
-      const tok=v=>(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w&&!stop.has(w)).join(" ");
-      const tt=tok(t.tarea);
-      const fr = getElemFrecs(z.id, el.id, el.tipo, el.isCustom).find(f=>tok(f.tarea)===tt);
-      if(!fr) return t;
-      const base={...t,origenZid:String(z.id),origenEid:el.id,origenFrecId:fr.id,origenEsCustom:!!el.isCustom,estado:"pendiente"};
+      const inf = inferirOrigenFrec(t);
+      if(!inf) return t;
+      const base={...t,...inf,estado:"pendiente"};
       const patch=aplicarCambioFrecuencia(base,{estado:"hecha"},getElemFrecs,setElemFrecs);
       return {...base,...patch};
     }catch(err){ return t; }
